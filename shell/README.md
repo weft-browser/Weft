@@ -59,6 +59,9 @@ time and workspace in front matter), to a place you choose in the Save sheet. Th
 emphasis, lists, quotes, code and tables, and drops navigation, footers, sidebars, scripts and
 anything hidden.
 
+The sidebar starts open, showing workspace names. `` ` b `` collapses it to icons, which then open
+on hover; the choice is remembered.
+
 Right-click is a second layer: workspaces in the rail, the `+` button, back/forward (this tab's
 history), the shield, the environment chip, and links inside pages. `⇧`-click / `⌘`-click a link
 for a new tab, `⌥`-click for a new private tab.

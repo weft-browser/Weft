@@ -21,7 +21,9 @@ const RAIL = 72, RAIL_OPEN = 248;
 export function App(): JSX.Element | null {
   const [intent, setIntent] = useState(false);
   const [hover, setHover] = useState(false);
-  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('rail-pinned') === '1'; } catch { return false; } });
+  // The sidebar starts open, names showing: workspaces are the product, and a column of unlabeled
+  // squares hides them. ` b collapses it to icons (it then opens on hover), and that choice is kept.
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('rail-pinned') !== '0'; } catch { return true; } });
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [editing, setEditing] = useState(false);
