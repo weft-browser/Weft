@@ -47,6 +47,9 @@ Lessons from 2026-12-17/18, so they are not relearned:
   `--app` allow-list rejects `chrome://` pages in a windowed launch and silently opens the stock
   browser. Every windowing change is checked with a windowed launch (a temporary profile and a
   debugging port), not with `drive.mjs` alone.
+- **Test the second launch, not only the first.** A workspace is a profile, so from the second
+  launch on Chromium showed its "who's using this?" picker, and picking a profile opened the stock
+  browser. 0012 turns the picker off and always runs the shell in the first profile.
 - **"Content scripts do not run" was a disabled extension.** Chromium keeps an unpacked extension
   disabled (`DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION`) unless the profile is in developer mode.
   Read the profile's `Secure Preferences` before suspecting the page.

@@ -1,0 +1,47 @@
+diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
+index 88cef4e552..88259ba8b4 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -218,6 +218,13 @@ StartupProfileMode GetStartupProfileMode(
+     ProfileManager* profile_manager,
+     bool has_command_line_specified_profile_directory,
+     const base::CommandLine& command_line) {
++  // Weft: a workspace is a Chromium profile, so there are always several, and
++  // Chromium would ask "who's using this?" at every launch after the first.
++  // Weft's shell is where workspaces are chosen; the picker never shows.
++  if (!command_line.HasSwitch("weft-stock-ui")) {
++    return StartupProfileMode::kBrowserWindow;
++  }
++
+   // Skip the profile picker when Chrome is restarted (e.g. after an update) so
+   // that the session can be restored.
+   if (StartupBrowserCreator::WasRestarted()) {
+@@ -408,6 +415,15 @@ bool MaybeLaunchAppShortcutWindow(const base::CommandLine& command_line,
+         content::ChildProcessSecurityPolicy::GetInstance();
+     // Weft: the shell is a chrome:// page, which the --app allow-list rejects; admit exactly it.
+     const bool is_weft_shell = url.SchemeIs("chrome") && url.GetHost() == "weft";
++    // The shell always runs in the first profile ("Default"), whichever one
++    // Chromium remembers as last used: workspaces hang off it.
++    if (is_weft_shell) {
++      ProfileManager* manager = g_browser_process->profile_manager();
++      if (Profile* base = manager->GetProfile(
++              manager->user_data_dir().Append(chrome::kInitialProfile))) {
++        profile = base;
++      }
++    }
+     if (policy->IsWebSafeScheme(url.GetScheme()) ||
+         url.SchemeIs(url::kFileScheme) || is_weft_shell) {
+       const content::WebContents* web_contents =
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 73f5dc7661..9b21fdd2a7 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -869,7 +869,7 @@ class StockWindowCatcher : public BrowserCollectionObserver {
+       // No shell is open (its window was closed and the app kept running):
+       // the user asked for a window, so give them Weft's.
+       ProfileManager* manager = g_browser_process->profile_manager();
+-      if (Profile* base = manager->GetProfileByPath(
++      if (Profile* base = manager->GetProfile(
+               manager->user_data_dir().Append(chrome::kInitialProfile))) {
+         apps::OpenExtensionAppShortcutWindow(base,
+                                              GURL(chrome::kChromeUIWeftURL));
