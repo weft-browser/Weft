@@ -1,0 +1,38 @@
+diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
+index 0c7f221246..88cef4e552 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -380,11 +380,19 @@ bool MaybeLaunchAppShortcutWindow(const base::CommandLine& command_line,
+     return false;
+   }
+ 
+-  if (!command_line.HasSwitch(switches::kApp)) {
++  // Weft: a plain launch (no --app, no --app-id, no URL to open) opens the Weft shell as the
++  // window. --weft-stock-ui keeps Chromium's own browser window, for debugging the engine.
++  const bool weft_default =
++      !command_line.HasSwitch(switches::kApp) &&
++      !command_line.HasSwitch(switches::kAppId) &&
++      !command_line.HasSwitch("weft-stock-ui") && command_line.GetArgs().empty();
++  if (!command_line.HasSwitch(switches::kApp) && !weft_default) {
+     return false;
+   }
+ 
+-  std::string url_string = command_line.GetSwitchValueASCII(switches::kApp);
++  std::string url_string =
++      weft_default ? std::string("chrome://weft/")
++                   : command_line.GetSwitchValueASCII(switches::kApp);
+   if (url_string.empty()) {
+     return false;
+   }
+@@ -398,8 +406,10 @@ bool MaybeLaunchAppShortcutWindow(const base::CommandLine& command_line,
+   if (!url.is_empty() && url.is_valid()) {
+     content::ChildProcessSecurityPolicy* policy =
+         content::ChildProcessSecurityPolicy::GetInstance();
++    // Weft: the shell is a chrome:// page, which the --app allow-list rejects; admit exactly it.
++    const bool is_weft_shell = url.SchemeIs("chrome") && url.GetHost() == "weft";
+     if (policy->IsWebSafeScheme(url.GetScheme()) ||
+-        url.SchemeIs(url::kFileScheme)) {
++        url.SchemeIs(url::kFileScheme) || is_weft_shell) {
+       const content::WebContents* web_contents =
+           apps::OpenExtensionAppShortcutWindow(profile, url);
+       if (web_contents) {
