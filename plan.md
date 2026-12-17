@@ -16,17 +16,20 @@ security release, and easy to contribute to for people and their agents.
 - ✅ The fork runs: the shell drives pages, a profile per workspace, routes, locale and timezone,
   tracker blocking, saved state. Built and driven headless on 2026-11-07.
 - ❌ **No release.** The last published build is the Electron 0.1.2 (2026-11-08), now unmaintained.
-- ⏳ The build Mac is offline, so nothing in `chromium/` can be built or driven right now.
 
 ## Next
 
-1. Build Mac back; the checkout moved to `chromium/chromium/` in this repository; a build from
-   `main` to prove the move broke nothing.
-2. Extensions: page scripts, then popups.
-3. The window (title bar, traffic lights, fullscreen), then a screen-driven pass.
-4. Audit Chromium's own background requests; switch off or declare every one.
+On the `next` branch (patches 0009–0011), not yet on `main`: Weft's own data folder, a plain
+launch opening Weft's window, extensions working inside Weft.
+
+1. The window, finished: the title bar blended into the shell, fullscreen.
+2. Extensions, finished: badges and per-tab state, `tabs.query` and friends seeing Weft's tabs,
+   popup sizing, Esc closing a popup.
+3. Audit Chromium's own background requests; switch off or declare every one (#31).
+4. Daily-driver features (downloads, find in page, bookmarks, passwords, printing), link hints,
+   the page right-click menu.
 5. Release: official build, signing, notarization, an updater, the pipeline. First fork release.
-6. Daily-driver features, VPN tunnels, the agent port, hooks: see Issues.
+6. VPN tunnels, the agent port, hooks: see Issues.
 
 ## Decisions
 
