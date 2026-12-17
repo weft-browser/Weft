@@ -188,7 +188,7 @@ export function EnvPanel(p: Props): JSX.Element {
               <button type="submit" className="btn sm" disabled={!extRef.trim()}>Install</button>
             </form>
             {p.extMsg && <span role="status" className="hint" style={{ color: p.extMsg.ok ? 'var(--green)' : 'var(--red)' }}>{p.extMsg.text}</span>}
-            <span className="hint">Installs land in <span className="mono">extensions/</span> and can be switched per workspace. In this build an extension loads into the workspace, but its page scripts do not run yet and its toolbar popup has no place to open.</span>
+            <span className="hint">Installs land in <span className="mono">extensions/</span> and can be switched per workspace. Extensions belong to this workspace only. You can also install from the Chrome Web Store by opening it in a tab here.</span>
           </div>
 
           <div className="col">

@@ -15,6 +15,8 @@ export type Command =
   | { type: 'setWsIcon'; icon: Icon | null }
   | { type: 'updateEnv'; patch: Partial<Env>; ws?: number }
   | { type: 'toggleExt'; name: string }
+  /** Run an extension's toolbar action in the current workspace: its popup, or a click sent to it. */
+  | { type: 'extAction'; id: string }
   | { type: 'applyCfg'; text: string }
   | { type: 'newWsFromCfg'; text: string }
   | { type: 'selectTab'; ws?: number; j: number }

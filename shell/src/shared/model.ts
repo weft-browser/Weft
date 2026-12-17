@@ -67,6 +67,9 @@ export interface ClosedTab {
   tab: Tab;
 }
 
+/** An extension's toolbar button in the current workspace. `icon` is a data: URL, or empty. */
+export interface ExtAction { id: string; name: string; title: string; popup: boolean; icon: string; }
+
 export interface BrowserState {
   workspaces: Workspace[];
   activeWs: number;
@@ -89,6 +92,8 @@ export interface BrowserState {
   renameGroup: string | null;
   uiScale: number;
   dataDir: string;
+  /** Toolbar actions of the current workspace's extensions. Absent on engines that have none. */
+  extActions?: ExtAction[];
   /** Self-update, for the palette and the toast. Engine-neutral: the fork reports through the same shape. */
   update: UpdateState;
 }

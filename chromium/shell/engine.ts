@@ -1,7 +1,7 @@
 // The shell's side of the engine protocol: what Electron's WebContents/session gave browser.ts,
 // over chrome.send. Replies come back through window.__weft.resolve(requestId, reply), events
 // through window.__weft.event(event). The browser side is chrome/browser/ui/webui/weft/weft_ui.cc.
-import type { HistEntry } from '../../shell/src/shared/model';
+import type { ExtAction, HistEntry } from '../../shell/src/shared/model';
 
 declare const chrome: { send(message: string, args?: unknown[]): void };
 
@@ -16,6 +16,10 @@ export type PageEvent =
   | { type: 'key'; id: string; key: string; code: string; ctrl: boolean; meta: boolean; alt: boolean; inInput: boolean }
   /** A third-party request to a tracker was cancelled. */
   | { type: 'blocked'; id: string }
+  /** A URL Chromium tried to open in a window of its own (an extension, the Web Store); `ws` is the workspace id, or '' for the current one. */
+  | { type: 'openUrl'; ws: string; url: string }
+  /** A workspace's set of extensions changed. */
+  | { type: 'extChanged'; ws: string }
   /** Something the engine could not do, for a toast (an extension that did not load). */
   | { type: 'warn'; text: string };
 
@@ -63,5 +67,9 @@ export const engine = {
   setAllow: (keys: string[]): void => chrome.send('setAllow', [keys]),
   /** Cookies, storage and cache of one site in one workspace; resolves once they are gone. */
   clearSite: (ws: string, host: string) => ask<Record<string, never>>('clearSite', [ws, host]),
+  /** Toolbar actions of the workspace's enabled extensions. */
+  listActions: (ws: string) => ask<{ actions: ExtAction[] }>('listActions', [ws]),
+  /** Run one: the reply names a popup URL to show, or '' when a click was delivered instead. */
+  runAction: (ws: string, ext: string, page: string) => ask<{ popup: string }>('runAction', [ws, ext, page]),
   onPage: (cb: (e: PageEvent) => void): void => { listeners.add(cb); }
 };
