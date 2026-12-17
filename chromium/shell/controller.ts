@@ -350,6 +350,7 @@ export class Controller {
     if (e.type === 'openUrl') {
       // Chromium wanted a window of its own for this. Weft has one kind of window: it becomes a tab.
       const i = this.ws.findIndex((w) => w.id === e.ws);
+      this.closePopup();
       this.openLink(e.url, { ws: i >= 0 ? i : this.activeWs, activate: true });
       return;
     }

@@ -1,0 +1,534 @@
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index de78a212cd..1f97f2a980 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/extensions/api/tabs/tabs_api.h"
+ 
++#include "base/command_line.h"
++#include "chrome/browser/ui/webui/weft/weft_ui.h"
++
+ #include "base/memory/weak_ptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -907,6 +910,18 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+     }
+   }
+ 
++  // Weft: there are no tabbed browser windows. A tab an extension opens is a
++  // tab of the workspace its profile belongs to, and the shell is what opens
++  // it. The extension gets no tab object back: Weft's tabs are not in
++  // Chromium's tab strip model, so there is no id it could use afterwards.
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("weft-stock-ui")) {
++    if (weft::WeftUI* ui = weft::WeftUI::Current()) {
++      ui->OpenFromBrowser(Profile::FromBrowserContext(browser_context()),
++                          validated_url_);
++      return RespondNow(NoArguments());
++    }
++  }
++
+   // Try to find a suitable browser.
+   // TODO(https://crbug.com/468223125): This is a wild set of tangle
+   // conditions, most of which are inconsistent.
+diff --git a/chrome/browser/extensions/external_provider_impl.cc b/chrome/browser/extensions/external_provider_impl.cc
+index ba8b69a1b0..fdc96e89ca 100644
+--- a/chrome/browser/extensions/external_provider_impl.cc
++++ b/chrome/browser/extensions/external_provider_impl.cc
+@@ -714,6 +714,15 @@ void ExternalProviderImpl::CreateExternalProviders(
+     ProviderCollection* provider_list) {
+   TRACE_EVENT0("browser,startup",
+                "ExternalProviderImpl::CreateExternalProviders");
++  // Weft: a workspace has the extensions its user chose, and no others. Other
++  // software on the machine (antivirus suites, "helper" installers) drops
++  // extensions into Chromium-based browsers through these providers: external
++  // preference files, the registry, bundled defaults. None of them apply,
++  // unless --weft-allow-external-extensions asks for Chromium's behaviour.
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
++          "weft-allow-external-extensions")) {
++    return;
++  }
+   scoped_refptr<ExternalLoader> external_loader;
+   scoped_refptr<ExternalLoader> external_recommended_loader;
+   [[maybe_unused]] ManifestLocation crx_location =
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 67a2091133..73f5dc7661 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -12,6 +12,8 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/base64.h"
++#include "base/command_line.h"
+ #include "base/containers/span.h"
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_path.h"
+@@ -23,6 +25,8 @@
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/no_destructor.h"
++#include "base/scoped_observation.h"
+ #include "base/one_shot_event.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -32,7 +36,14 @@
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/apps/platform_apps/platform_app_launch.h"
+ #include "chrome/browser/sessions/session_tab_helper_factory.h"
++#include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/common/chrome_constants.h"
++#include "ui/base/base_window.h"
+ #include "chrome/browser/ui/webui/sanitized_image/sanitized_image_source.h"
+ #include "chrome/browser/weft/tracker_throttle.h"
+ #include "chrome/common/webui_url_constants.h"
+@@ -84,6 +95,15 @@
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/extensions/chrome_extension_web_contents_observer.h"
++#include "chrome/browser/extensions/extension_util.h"
++#include "chrome/browser/extensions/extension_action_dispatcher.h"
++#include "chrome/browser/extensions/tab_helper.h"
++#include "extensions/browser/extension_action.h"
++#include "extensions/browser/extension_action_manager.h"
++#include "extensions/browser/extension_registry_observer.h"
++#include "extensions/common/extension_resource.h"
++#include "extensions/common/manifest.h"
++#include "extensions/common/manifest_handlers/icons_handler.h"
+ #include "extensions/browser/disable_reason.h"
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -214,6 +234,12 @@ class WeftHandler : public content::WebUIMessageHandler {
+     web_ui()->RegisterMessageCallback(
+         "listExtensions", base::BindRepeating(&WeftHandler::ListExtensions,
+                                               base::Unretained(this)));
++    web_ui()->RegisterMessageCallback(
++        "listActions", base::BindRepeating(&WeftHandler::ListActions,
++                                           base::Unretained(this)));
++    web_ui()->RegisterMessageCallback(
++        "runAction", base::BindRepeating(&WeftHandler::RunAction,
++                                         base::Unretained(this)));
+   }
+ 
+   void Emit(const base::DictValue& event) {
+@@ -442,6 +468,40 @@ class WeftHandler : public content::WebUIMessageHandler {
+     CallJavascriptFunction("__weft.resolve", request_id, base::DictValue());
+   }
+ 
++  // [requestId, wsId] -> {actions: [{id, name, title, popup, icon}]}
++  void ListActions(const base::ListValue& args) {
++    AllowJavascript();
++    const std::string* ws = Str(args, 1);
++    controller_->ListActions(
++        ws ? *ws : std::string(),
++        base::BindOnce(
++            [](base::WeakPtr<WeftHandler> self, base::Value request_id,
++               base::ListValue actions) {
++              if (!self) {
++                return;
++              }
++              base::DictValue reply;
++              reply.Set("actions", std::move(actions));
++              self->CallJavascriptFunction("__weft.resolve", request_id,
++                                           reply);
++            },
++            weak_factory_.GetWeakPtr(), args[0].Clone()));
++  }
++
++  // [requestId, wsId, extensionId, pageId] -> {popup}: the popup to show, or
++  // "" when the action was a click delivered to the extension.
++  void RunAction(const base::ListValue& args) {
++    AllowJavascript();
++    const std::string* ws = Str(args, 1);
++    const std::string* ext = Str(args, 2);
++    const std::string* page = Str(args, 3);
++    base::DictValue reply;
++    reply.Set("popup", ws && ext ? controller_->RunAction(
++                                       *ws, *ext, page ? *page : std::string())
++                                 : std::string());
++    CallJavascriptFunction("__weft.resolve", args[0], reply);
++  }
++
+   // [pageId, action, arg]
+   void Page(const base::ListValue& args) {
+     AllowJavascript();
+@@ -703,6 +763,44 @@ class PageObserver : public content::WebContentsObserver,
+ 
+ }  // namespace
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++// Tells the shell when a workspace's extensions change (installed from the
++// Web Store, removed, switched), so its toolbar shows the right actions.
++class WorkspaceExtensions : public extensions::ExtensionRegistryObserver {
++ public:
++  WorkspaceExtensions(base::WeakPtr<WeftUI> ui,
++                      const std::string& ws_id,
++                      Profile* profile)
++      : ui_(std::move(ui)), ws_id_(ws_id) {
++    observation_.Observe(extensions::ExtensionRegistry::Get(profile));
++  }
++  void OnExtensionLoaded(content::BrowserContext*,
++                         const extensions::Extension*) override {
++    Changed();
++  }
++  void OnExtensionUnloaded(content::BrowserContext*,
++                           const extensions::Extension*,
++                           extensions::UnloadedExtensionReason) override {
++    Changed();
++  }
++  void OnShutdown(extensions::ExtensionRegistry*) override {
++    observation_.Reset();
++  }
++
++ private:
++  void Changed() {
++    if (ui_) {
++      ui_->OnExtensionsChanged(ws_id_);
++    }
++  }
++  base::WeakPtr<WeftUI> ui_;
++  const std::string ws_id_;
++  base::ScopedObservation<extensions::ExtensionRegistry,
++                          extensions::ExtensionRegistryObserver>
++      observation_{this};
++};
++#endif
++
+ struct WeftUI::Page {
+   std::string ws_id;
+   std::unique_ptr<content::WebContents> contents;
+@@ -722,12 +820,126 @@ struct WeftUI::Workspace {
+   // Unpacked extensions by folder name: the extension id once loaded.
+   std::map<std::string, std::string> ext_ids;
+   std::set<std::string> ext_loading;
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  std::unique_ptr<WorkspaceExtensions> ext_observer;
++#endif
++};
++
++namespace {
++
++WeftUI* g_current_ui = nullptr;
++
++bool IsNewTabUrl(const GURL& url) {
++  return url.SchemeIs(content::kChromeUIScheme) &&
++         (url.GetHost() == "newtab" || url.GetHost() == "new-tab-page" ||
++          url.GetHost() == "new-tab-page-third-party");
++}
++
++// Weft has one kind of window: the shell. Chromium still creates stock
++// browser windows from places Weft does not own (an extension calling
++// tabs.create, the Web Store, the Dock icon when no window is open). Each one
++// is caught here: its tabs' URLs go to the shell as Weft tabs, and the window
++// closes. --weft-stock-ui leaves them alone, for debugging the engine.
++class StockWindowCatcher : public BrowserCollectionObserver {
++ public:
++  StockWindowCatcher() {
++    observation_.Observe(GlobalBrowserCollection::GetInstance());
++  }
++
++  void OnBrowserCreated(BrowserWindowInterface* browser) override {
++    if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++        base::CommandLine::ForCurrentProcess()->HasSwitch("weft-stock-ui")) {
++      return;
++    }
++    // Its tabs arrive in the same turn or just after, and a tab's address is
++    // only known once its navigation has started: read them a moment later.
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&StockWindowCatcher::Adopt, browser->GetWeakPtr()),
++        base::Milliseconds(200));
++  }
++
++ private:
++  static void Adopt(base::WeakPtr<BrowserWindowInterface> browser) {
++    if (!browser) {
++      return;
++    }
++    WeftUI* ui = WeftUI::Current();
++    if (!ui) {
++      // No shell is open (its window was closed and the app kept running):
++      // the user asked for a window, so give them Weft's.
++      ProfileManager* manager = g_browser_process->profile_manager();
++      if (Profile* base = manager->GetProfileByPath(
++              manager->user_data_dir().Append(chrome::kInitialProfile))) {
++        apps::OpenExtensionAppShortcutWindow(base,
++                                             GURL(chrome::kChromeUIWeftURL));
++      }
++    } else {
++      TabStripModel* tabs = browser->GetTabStripModel();
++      for (int i = 0; i < tabs->count(); ++i) {
++        content::WebContents* contents = tabs->GetWebContentsAt(i);
++        if (!contents) {
++          continue;
++        }
++        const GURL url = contents->GetVisibleURL();
++        if (!url.is_valid() || url.IsAboutBlank() || IsNewTabUrl(url)) {
++          continue;
++        }
++        ui->OpenFromBrowser(
++            Profile::FromBrowserContext(contents->GetBrowserContext()), url);
++      }
++    }
++    browser->GetWindow()->Close();
++  }
++
++  base::ScopedObservation<GlobalBrowserCollection, BrowserCollectionObserver>
++      observation_{this};
++};
++
++void InstallStockWindowCatcher() {
++  static base::NoDestructor<StockWindowCatcher> catcher;
++}
++
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++struct ActionIcon {
++  std::string id;
++  extensions::ExtensionResource resource;
+ };
+ 
++// Icons as data: URLs, read off the UI thread. The shell cannot load a
++// chrome-extension:// image itself, and the extension lives in the
++// workspace's profile, not the shell's.
++std::map<std::string, std::string> ReadActionIcons(
++    std::vector<ActionIcon> icons) {
++  std::map<std::string, std::string> out;
++  for (const ActionIcon& icon : icons) {
++    const base::FilePath path = icon.resource.GetFilePath();
++    std::string bytes;
++    if (path.empty() ||
++        !base::ReadFileToStringWithMaxSize(path, &bytes, 512 * 1024)) {
++      continue;
++    }
++    const std::string ext = path.Extension();
++    const char* mime = ext == ".svg"    ? "image/svg+xml"
++                       : ext == ".jpg"  ? "image/jpeg"
++                       : ext == ".jpeg" ? "image/jpeg"
++                       : ext == ".webp" ? "image/webp"
++                                        : "image/png";
++    out[icon.id] =
++        std::string("data:") + mime + ";base64," + base::Base64Encode(bytes);
++  }
++  return out;
++}
++#endif
++
++}  // namespace
++
+ WeftUIConfig::WeftUIConfig()
+     : DefaultWebUIConfig(content::kChromeUIScheme, chrome::kChromeUIWeftHost) {}
+ 
+ WeftUI::WeftUI(content::WebUI* web_ui) : content::WebUIController(web_ui) {
++  g_current_ui = this;
++  InstallStockWindowCatcher();
+   auto handler = std::make_unique<WeftHandler>(this);
+   handler_ = handler.get();
+   web_ui->AddMessageHandler(std::move(handler));
+@@ -772,6 +984,126 @@ WeftUI::~WeftUI() {
+     }
+   }
+   handler_ = nullptr;
++  if (g_current_ui == this) {
++    g_current_ui = nullptr;
++  }
++}
++
++WeftUI* WeftUI::Current() {
++  return g_current_ui;
++}
++
++void WeftUI::OpenFromBrowser(Profile* profile, const GURL& url) {
++  std::string ws_id;
++  for (const auto& [id, ws] : workspaces_) {
++    if (ws->profile &&
++        (ws->profile == profile ||
++         (!ws->disposable &&
++          ws->profile == profile->GetOriginalProfile()))) {
++      ws_id = id;
++      break;
++    }
++  }
++  base::DictValue e;
++  e.Set("type", "openUrl");
++  e.Set("ws", ws_id);
++  e.Set("url", url.spec());
++  Emit(std::move(e));
++}
++
++void WeftUI::OnExtensionsChanged(const std::string& ws_id) {
++  base::DictValue e;
++  e.Set("type", "extChanged");
++  e.Set("ws", ws_id);
++  Emit(std::move(e));
++}
++
++void WeftUI::ListActions(const std::string& ws_id,
++                         base::OnceCallback<void(base::ListValue)> done) {
++  base::ListValue actions;
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  auto it = workspaces_.find(ws_id);
++  Profile* profile = it == workspaces_.end() ? nullptr : it->second->profile;
++  if (profile && !profile->IsOffTheRecord()) {
++    auto* manager = extensions::ExtensionActionManager::Get(profile);
++    std::vector<ActionIcon> icons;
++    for (const auto& extension :
++         extensions::ExtensionRegistry::Get(profile)->enabled_extensions()) {
++      if (extensions::Manifest::IsComponentLocation(extension->location())) {
++        continue;
++      }
++      extensions::ExtensionAction* action =
++          manager->GetExtensionAction(*extension);
++      if (!action) {
++        continue;
++      }
++      base::DictValue a;
++      a.Set("id", extension->id());
++      a.Set("name", extension->name());
++      a.Set("title",
++            action->GetTitle(extensions::ExtensionAction::kDefaultTabId));
++      a.Set("popup",
++            action->HasPopup(extensions::ExtensionAction::kDefaultTabId));
++      actions.Append(std::move(a));
++      icons.push_back(
++          {extension->id(),
++           extensions::IconsInfo::GetIconResource(
++               extension.get(), 32, ExtensionIconSet::Match::kBigger)});
++    }
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++        base::BindOnce(&ReadActionIcons, std::move(icons)),
++        base::BindOnce(
++            [](base::ListValue actions,
++               base::OnceCallback<void(base::ListValue)> done,
++               std::map<std::string, std::string> icons) {
++              for (base::Value& v : actions) {
++                base::DictValue& a = v.GetDict();
++                auto icon = icons.find(*a.FindString("id"));
++                a.Set("icon",
++                      icon == icons.end() ? std::string() : icon->second);
++              }
++              std::move(done).Run(std::move(actions));
++            },
++            std::move(actions), std::move(done)));
++    return;
++  }
++#endif
++  std::move(done).Run(std::move(actions));
++}
++
++std::string WeftUI::RunAction(const std::string& ws_id,
++                              const std::string& ext_id,
++                              const std::string& page_id) {
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  auto it = workspaces_.find(ws_id);
++  Profile* profile = it == workspaces_.end() ? nullptr : it->second->profile;
++  if (!profile) {
++    return std::string();
++  }
++  const extensions::Extension* extension =
++      extensions::ExtensionRegistry::Get(profile)
++          ->enabled_extensions()
++          .GetByID(ext_id);
++  if (!extension) {
++    return std::string();
++  }
++  extensions::ExtensionAction* action =
++      extensions::ExtensionActionManager::Get(profile)->GetExtensionAction(
++          *extension);
++  if (!action) {
++    return std::string();
++  }
++  if (action->HasPopup(extensions::ExtensionAction::kDefaultTabId)) {
++    return action->GetPopupUrl(extensions::ExtensionAction::kDefaultTabId)
++        .spec();
++  }
++  if (content::WebContents* page = GetPage(page_id)) {
++    extensions::ExtensionActionDispatcher::Get(profile)
++        ->DispatchExtensionActionClicked(*action, page, extension);
++  }
++#endif
++  return std::string();
+ }
+ 
+ // The regular profile workspaces hang off. The shell itself may be running in
+@@ -825,6 +1157,12 @@ void WeftUI::OnWorkspaceProfile(const std::string& ws_id, Profile* profile) {
+   Workspace& ws = *it->second;
+   ws.loading = false;
+   ws.profile = profile;
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  if (profile && !profile->IsOffTheRecord() && !ws.ext_observer) {
++    ws.ext_observer = std::make_unique<WorkspaceExtensions>(
++        weak_factory_.GetWeakPtr(), ws_id, profile);
++  }
++#endif
+   if (profile && ws.env) {
+     ApplyEnvironment(profile, *ws.env);
+     ApplyExtensions(ws_id);
+@@ -897,6 +1235,10 @@ void WeftUI::ApplyExtensions(const std::string& ws_id) {
+       continue;
+     }
+     ws.ext_loading.insert(name);
++    // Chromium keeps an unpacked extension disabled
++    // (DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION) unless the profile is in
++    // developer mode. A workspace the user gave an unpacked extension to is.
++    extensions::util::SetDeveloperModeForProfile(ws.profile, true);
+     auto installer = extensions::UnpackedInstaller::Create(ws.profile);
+     installer->set_be_noisy_on_failure(false);
+     installer->set_completion_callback(base::BindOnce(
+@@ -1121,8 +1463,10 @@ content::WebContents* WeftUI::CreatePage(const std::string& id,
+   // extension observer (content scripts, messaging).
+   CreateSessionServiceTabHelper(contents);
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+-  extensions::ChromeExtensionWebContentsObserver::CreateForWebContents(
+-      contents);
++  // extensions::TabHelper is what Chrome's own tabs (and its prerendered and
++  // side-panel contents) get: it creates the extension observer and the
++  // script-injection plumbing that content scripts need.
++  extensions::TabHelper::CreateForWebContents(contents);
+ #endif
+   // Seeded as WebUIBrowserWindow::OnActiveTabChanged does, or the page lays
+   // out in a zero viewport and never produces a frame.
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.h b/chrome/browser/ui/webui/weft/weft_ui.h
+index 983fac5fb6..8e5224932d 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.h
++++ b/chrome/browser/ui/webui/weft/weft_ui.h
+@@ -19,6 +19,7 @@
+ #include "content/public/browser/web_ui_controller.h"
+ #include "content/public/browser/webui_config.h"
+ 
++class GURL;
+ class Profile;
+ 
+ namespace content {
+@@ -112,6 +113,25 @@ class WeftUI : public content::WebUIController {
+   // asked for anything.
+   void Emit(base::DictValue event);
+ 
++  // The live shell, if any (the most recently created one).
++  static WeftUI* Current();
++  // A URL some part of Chromium opened in a browser window of its own (an
++  // extension's tabs.create, the Web Store, a restored session). Weft has no
++  // such windows: the shell opens it as a tab of the workspace whose profile
++  // it was for (the current workspace when it is none of them).
++  void OpenFromBrowser(Profile* profile, const GURL& url);
++  // The toolbar actions of the workspace's enabled extensions, as
++  // [{id, name, title, popup, icon}] (icon: a data: URL, or empty).
++  void ListActions(const std::string& ws_id,
++                   base::OnceCallback<void(base::ListValue)> done);
++  // Runs an extension's toolbar action: returns its popup URL for the shell
++  // to show, or dispatches its click against `page_id` and returns "".
++  std::string RunAction(const std::string& ws_id,
++                        const std::string& ext_id,
++                        const std::string& page_id);
++  // The set of extensions of a workspace changed: the shell re-reads actions.
++  void OnExtensionsChanged(const std::string& ws_id);
++
+  private:
+   struct Page;
+   struct Workspace;
