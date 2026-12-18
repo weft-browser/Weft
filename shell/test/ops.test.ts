@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mkEnv, newTab, newWorkspace, type Workspace } from '../src/shared/model';
-import { CLOSED_LIMIT, cycledTab, groupWith, insertTab, linkTab, remember, removeGroup, removeTab, removeWorkspace, reopenLast, togglePin } from '../src/shared/ops';
+import { mkEnv, newTab, newWorkspace, storageKey, type Workspace } from '../src/shared/model';
+import { CLOSED_LIMIT, cycledTab, groupWith, insertTab, linkTab, remember, removeGroup, removeTab, removeWorkspace, reopenLast, shareStorage, sharers, ownStorage, syncEnv, togglePin } from '../src/shared/ops';
 
 function ws(n: number, disposable = false): Workspace {
   const w = newWorkspace('W', '#6aa9ff', mkEnv({ disposable }, []));
@@ -110,5 +110,57 @@ describe('cycling, pinning, grouping', () => {
     expect(w.tabs[0]).toMatchObject({ pinned: false, group: 'g1' });
     expect(groupWith(w, 1, 'g2')!.name).toBe('Group 2');
     expect(groupWith(w, 9, 'g3')).toBeNull();
+  });
+});
+
+describe('shared storage', () => {
+  const three = (): Workspace[] => [ws(1), ws(1), ws(1)];
+  it('keeps every workspace on its own storage until asked', () => {
+    const all = three();
+    expect(new Set(all.map(storageKey)).size).toBe(3);
+    expect(sharers(all, all[0]!)).toEqual([]);
+  });
+  it('joins a group through any member and takes its environment, without touching the tabs', () => {
+    const [a, b, c] = three() as [Workspace, Workspace, Workspace];
+    a.env = mkEnv({ network: 'tor', locale: 'it-IT' }, ['X']); a.env.ext.X = true;
+    expect(shareStorage(b, a)).toBeNull();
+    expect(shareStorage(c, b)).toBeNull();
+    expect([a, b, c].map(storageKey)).toEqual([a.id, a.id, a.id]);
+    expect(a.storage).toBeNull();
+    expect(c.env).toEqual(a.env);
+    expect(c.env.ext).not.toBe(a.env.ext);
+    expect(c.tabs).toHaveLength(1);
+    expect(sharers([a, b, c], b)).toEqual([a, c]);
+  });
+  it('refuses a disposable workspace on either side, and itself', () => {
+    const a = ws(1), d = ws(1, true);
+    expect(shareStorage(a, d)).toMatch(/disposable/);
+    expect(shareStorage(d, a)).toMatch(/disposable/);
+    expect(shareStorage(a, a)).not.toBeNull();
+    expect(a.storage).toBeNull();
+  });
+  it('a change to one environment reaches the whole group and nobody else', () => {
+    const all = three(); const [a, b, c] = all as [Workspace, Workspace, Workspace];
+    shareStorage(b, a);
+    b.env = { ...b.env, network: 'proxy', proxy: 'socks5://10.0.0.2:1080' };
+    syncEnv(all, b);
+    expect(a.env).toEqual(b.env);
+    expect(c.env.network).toBe('direct');
+  });
+  it('leaving lands on storage nobody else uses: the old one when free, a new one otherwise', () => {
+    const all = three(); const [a, b, c] = all as [Workspace, Workspace, Workspace];
+    shareStorage(b, a); shareStorage(c, a);
+    ownStorage(all, b);
+    expect(storageKey(b)).toBe(b.id);
+    ownStorage(all, a);                       // the group was born in a, and c is still on it
+    expect(storageKey(a)).not.toBe(a.id);
+    expect(storageKey(c)).toBe(a.id);
+    expect(sharers(all, a)).toEqual([]);
+    expect(sharers(all, c)).toEqual([]);
+  });
+  it('a disposable workspace is alone whatever its key says', () => {
+    const a = ws(1), d = ws(1, true);
+    d.storage = a.id;
+    expect(storageKey(d)).toBe(d.id);
   });
 });

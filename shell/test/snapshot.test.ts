@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mkEnv, newTab, newWorkspace } from '../src/shared/model';
+import { storageKey } from '../src/shared/model';
 import { SNAPSHOT_VERSION, decodeSnapshot, encodeSnapshot } from '../src/shared/snapshot';
 
 const FIX = join(__dirname, 'fixtures');
@@ -24,6 +25,29 @@ describe('state.json contract', () => {
       expect(d.allow).toEqual({ 'ws-a|gitlab.com': true });
     });
   }
+
+  it('reads shared storage, and a file from before it as every workspace on its own', () => {
+    const read = (f: string) => decodeSnapshot(JSON.parse(readFileSync(join(FIX, f), 'utf8')), []).workspaces;
+    expect(read('state-2026-11-25.json').map((w) => storageKey(w))).toEqual(['ws-a', 'ws-b']);
+    const now = read('state-2026-12-18.json');
+    expect(now.map((w) => w.storage)).toEqual([null, null, 'ws-a']);
+    expect(now.map((w) => storageKey(w))).toEqual(['ws-a', 'ws-b', 'ws-a']);
+    const again = decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(now, 0, [], {}))), []).workspaces;
+    expect(again.map((w) => w.storage)).toEqual([null, null, 'ws-a']);
+  });
+
+  it('takes a storage key only when it is a plain name, and gives one storage one environment', () => {
+    const mk = (storage: unknown, extra: object = {}) => ({ id: 'ws-x', name: 'X', storage, tabs: [], ...extra });
+    for (const bad of ['../Default', 'a/b', '', 'x'.repeat(65), 7, {}]) {
+      const d = decodeSnapshot({ v: 1, workspaces: [mk(bad)] }, []);
+      expect(d.workspaces[0]!.storage).toBeNull();
+      expect(d.warnings).toHaveLength(1);
+    }
+    expect(decodeSnapshot({ v: 1, workspaces: [mk('ws-x')] }, []).workspaces[0]!.storage).toBeNull();
+    expect(decodeSnapshot({ v: 1, workspaces: [mk('ws-a', { env: { disposable: true } })] }, []).workspaces[0]!.storage).toBeNull();
+    const d = decodeSnapshot({ v: 1, workspaces: [{ id: 'ws-a', name: 'A', env: { network: 'tor' }, tabs: [] }, mk('ws-a', { env: { network: 'direct' } })] }, []);
+    expect(d.workspaces.map((w) => w.env.network)).toEqual(['tor', 'tor']);
+  });
 
   it('round-trips through encode and decode', () => {
     const w = newWorkspace('Round', '#7fd6a6', mkEnv({ locale: 'it-IT' }, []));

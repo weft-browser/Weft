@@ -1,0 +1,16 @@
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index f251259f82..986490d0b8 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -1961,7 +1961,10 @@ - (void)initProfileMenu {
+   NSMenu* mainMenu = [NSApp mainMenu];
+   NSMenuItem* profileMenu = [mainMenu itemWithTag:IDC_PROFILE_MAIN_MENU];
+ 
+-  if (!profiles::IsMultipleProfilesEnabled()) {
++  // Weft: a profile is a workspace's storage, and the rail is how you switch.
++  // This menu would list that plumbing and open stock windows on it.
++  if (!profiles::IsMultipleProfilesEnabled() ||
++      !base::CommandLine::ForCurrentProcess()->HasSwitch("weft-stock-ui")) {
+     [mainMenu removeItem:profileMenu];
+     return;
+   }

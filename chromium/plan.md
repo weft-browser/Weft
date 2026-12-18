@@ -189,6 +189,15 @@ printing. Chromium has the machinery for each; Weft's shell has to surface it.
   Phase 2b needs; evaluate it before building a views-side host by hand (see Next 3).
 - ✅ `scripts/smoke.sh`: checks a built app with no screen (bundle keys, icon hashes, headless
   `chrome://version` and `chrome://weft`, screenshot). Not yet run against a build.
+- ✅ **0014: no Profiles menu** (2026-12-18). `initProfileMenu` drops the menu-bar item unless
+  `--weft-stock-ui`; the Dock menu's profile entries go with it (same controller). Not checked on
+  a screen by an agent: the menu bar is out of reach of the headless driver.
+- ✅ **Shared storage** (2026-12-18), no engine change: the controller hands the engine a
+  *storage key* (`storageKey`, `model.ts`) wherever it handed a workspace id, so several
+  workspaces can sit on one profile. One storage has one environment (`ops.ts` `syncEnv`).
+  Driven on a build (`drive.mjs --serve`): a joiner sees the host's cookie and locale, a third
+  workspace does not, leaving returns the workspace to its own cookies, closing a member leaves
+  the group's pages alone. Gap: a closed workspace's profile folder stays on disk (#39).
 
 ## Next
 

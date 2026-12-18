@@ -60,6 +60,13 @@ environment model.~~ Hypothesis of 2026-11-06, reversed the same day.
   exports WireGuard keys), but nothing in the product knows a provider's name. A later importer
   may fetch configs from a provider's API with the user's token; it stays a convenience, never a
   dependency.
+- **Workspaces can share storage.** (2026-12-18.) Isolation stays the default, and a workspace
+  can be put on another's storage: one identity (cookies, logins, extensions, route) across several
+  sets of tabs. Sharing is whole: Chromium keeps these per profile, so a group has one environment,
+  and Weft says so instead of offering per-workspace switches it could not enforce. Joining does
+  not merge data; what the workspace had is kept and comes back when it leaves. Disposable
+  workspaces never share. A separate "user" layer above workspaces (another person's Weft) was
+  considered and deferred until someone shares a Mac.
 - **Chrome extensions, not a Weft extension API.** (2026-11-06.) A VS Code-style extension system
   would be Weft's own API, which would have to be reimplemented in the fork and would compete with
   the Chrome Web Store for attention nobody has. The Chrome extension API is what the fork gets

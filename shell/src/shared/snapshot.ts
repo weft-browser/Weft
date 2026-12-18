@@ -1,5 +1,5 @@
 // state.json — the persisted browser state. A versioned contract: decode tolerantly, per record.
-import { mkEnv, newTab, newWorkspace, type ClosedTab, type Env, type Icon, type Tab, type Workspace } from './model';
+import { mkEnv, newTab, newWorkspace, storageKey, type ClosedTab, type Env, type Icon, type Tab, type Workspace } from './model';
 
 export const SNAPSHOT_VERSION = 1;
 
@@ -87,6 +87,9 @@ function decodeWorkspace(v: unknown, extNames: string[], warn: (m: string) => vo
     active: Math.max(0, Math.min(tabs.length - 1, Math.floor(num(v.active, 0))))
   });
   if (typeof v.id === 'string' && v.id) w.id = v.id;
+  // Optional (absent before 2026-12): its own storage. The key names a folder, so only a plain one is taken.
+  if (typeof v.storage === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.storage) && v.storage !== w.id && !w.env.disposable) w.storage = v.storage;
+  else if (v.storage != null && v.storage !== w.id) warn(`storage of ${name} unreadable, using its own`);
   return w;
 }
 
@@ -101,6 +104,12 @@ export function decodeSnapshot(json: unknown, extNames: string[]): Decoded {
     const d = decodeWorkspace(w, extNames, warn);
     if (d) workspaces.push(d); else warn(`workspace ${i} unreadable, dropped`);
   });
+  // One storage has one environment (ops.ts): a file edited by hand into disagreement follows the first.
+  const lead = new Map<string, Workspace>();
+  for (const w of workspaces) {
+    const first = lead.get(storageKey(w));
+    if (!first) lead.set(storageKey(w), w); else w.env = { ...first.env, ext: { ...first.env.ext } };
+  }
   const known = new Set(workspaces.map((w) => w.id));
   const closed: ClosedTab[] = (Array.isArray(json.closed) ? json.closed : [])
     .filter(obj)

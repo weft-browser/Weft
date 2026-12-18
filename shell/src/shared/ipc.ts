@@ -15,6 +15,10 @@ export type Command =
   | { type: 'setWsIcon'; icon: Icon | null }
   | { type: 'updateEnv'; patch: Partial<Env>; ws?: number }
   | { type: 'toggleExt'; name: string }
+  /** Put the current workspace on another workspace's storage (cookies, logins, extensions, environment), by its id. */
+  | { type: 'shareStorage'; with: string }
+  /** Take the current workspace off shared storage, back to storage nobody else uses. */
+  | { type: 'ownStorage' }
   /** Run an extension's toolbar action in the current workspace: its popup, or a click sent to it. */
   | { type: 'extAction'; id: string }
   | { type: 'applyCfg'; text: string }

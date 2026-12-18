@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { serialize } from '../../shared/envfile';
-import { FPS, FP_HELP, FP_NAMES, ICONS, LOCALES, NETS, NET_NAMES, SWATCHES, TIMEZONES, isHex, normHex, slug, type BrowserState, type Icon, type Tab, type Workspace } from '../../shared/model';
+import { sharers } from '../../shared/ops';
+import { FPS, FP_HELP, FP_NAMES, ICONS, LOCALES, NETS, NET_NAMES, SWATCHES, TIMEZONES, isHex, normHex, slug, storageKey, type BrowserState, type Icon, type Tab, type Workspace } from '../../shared/model';
 import { send } from '../api';
 import { G, Glyph, IconView } from '../icons';
 
@@ -69,6 +70,9 @@ export function EnvPanel(p: Props): JSX.Element {
     </div>
   );
   const letter = (ws.name.charAt(0) || '?').toUpperCase();
+  const shared = sharers(state.workspaces, ws);
+  const sharedNames = shared.map((x) => x.name).join(', ');
+  const joinable = state.workspaces.filter((x) => x !== ws && !x.env.disposable && storageKey(x) !== storageKey(ws));
   const closeLabel = env.disposable ? 'Wipe and close workspace' : state.pendingCloseWs === ws.id ? 'Click again to close ' + ws.name : 'Close workspace';
 
   return (
@@ -188,17 +192,37 @@ export function EnvPanel(p: Props): JSX.Element {
               <button type="submit" className="btn sm" disabled={!extRef.trim()}>Install</button>
             </form>
             {p.extMsg && <span role="status" className="hint" style={{ color: p.extMsg.ok ? 'var(--green)' : 'var(--red)' }}>{p.extMsg.text}</span>}
-            <span className="hint">Installs land in <span className="mono">extensions/</span> and can be switched per workspace. Extensions belong to this workspace only. You can also install from the Chrome Web Store by opening it in a tab here.</span>
+            <span className="hint">Installs land in <span className="mono">extensions/</span> and can be switched per workspace. {shared.length ? 'Extensions here are shared with ' + sharedNames + '.' : 'Extensions belong to this workspace only.'} You can also install from the Chrome Web Store by opening it in a tab here.</span>
           </div>
+
+          {!env.disposable && (
+            <div className="col">
+              <span className="label">Storage</span>
+              <span className="hint" role="status">{shared.length
+                ? 'Shared with ' + sharedNames + ': the same cookies, logins, history and extensions, and the same route, identity and extension settings. A change here changes them all.'
+                : 'Its own cookies, logins, history and extensions. No other workspace sees them.'}</span>
+              {joinable.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <label htmlFor="envshare" className="hint">Share storage with</label>
+                  <select id="envshare" className="field" value="" onChange={(e) => { if (e.target.value) send({ type: 'shareStorage', with: e.target.value }); }} style={{ padding: '0 8px' }}>
+                    <option value="">Choose a workspace…</option>
+                    {joinable.map((x) => { const g = sharers(state.workspaces, x); return <option key={x.id} value={x.id}>{x.name + (g.length ? ' (with ' + g.map((y) => y.name).join(', ') + ')' : '')}</option>; })}
+                  </select>
+                  <span className="hint">{ws.name} takes that workspace's logins and settings, and its open tabs reload. What {ws.name} stored on its own is kept on this Mac, not merged.</span>
+                </div>
+              )}
+              {shared.length > 0 && <button type="button" className="btn sm" onClick={() => send({ type: 'ownStorage' })}>Use its own storage</button>}
+            </div>
+          )}
 
           <div className="col">
             <span className="label">Lifecycle</span>
             <div className="row">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontWeight: 600 }}>Disposable</span>
-                <span className="hint">Wipe cookies, history and cache when it closes</span>
+                <span className="hint">{shared.length ? 'Not available while storage is shared' : 'Wipe cookies, history and cache when it closes'}</span>
               </div>
-              <button type="button" className={'switch amber' + (env.disposable ? ' on' : '')} onClick={() => send({ type: 'updateEnv', patch: { disposable: !env.disposable } })} aria-pressed={env.disposable} aria-label="Disposable workspace"><span aria-hidden="true" /></button>
+              <button type="button" className={'switch amber' + (env.disposable ? ' on' : '')} disabled={shared.length > 0} onClick={() => send({ type: 'updateEnv', patch: { disposable: !env.disposable } })} aria-pressed={env.disposable} aria-label="Disposable workspace"><span aria-hidden="true" /></button>
             </div>
             <button type="button" className="btn danger" onClick={() => send({ type: 'closeWs' })}>{closeLabel}</button>
           </div>
