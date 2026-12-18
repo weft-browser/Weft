@@ -1,16 +1,22 @@
-import { forwardRef } from 'react';
+import type { JSX } from 'react';
+import { useEffect, useRef } from 'react';
 import { send } from '../api';
 import { G, Glyph } from '../icons';
 
 interface Props {
   text: string;
   result: { matches: number; active: number } | null;
+  /** Changes each time find is asked for: the field takes focus again, text selected. */
+  focusTick: number;
   onText: (v: string) => void;
   onClose: () => void;
 }
 
 /** Find in page. The page does the searching and the highlighting; this is the field and the count. */
-export const FindBar = forwardRef<HTMLInputElement, Props>(function FindBar({ text, result, onText, onClose }, ref) {
+export function FindBar({ text, result, focusTick, onText, onClose }: Props): JSX.Element {
+  const ref = useRef<HTMLInputElement>(null);
+  // On mount and on every new request: a timer set by the caller can fire before this has rendered.
+  useEffect(() => { ref.current?.focus(); ref.current?.select(); }, [focusTick]);
   const step = (forward: boolean): void => { if (text) send({ type: 'find', text, forward, fresh: false }); };
   const count = !text ? '' : !result ? '' : result.matches === 0 ? 'No matches' : result.active + ' of ' + result.matches;
   return (
@@ -28,4 +34,4 @@ export const FindBar = forwardRef<HTMLInputElement, Props>(function FindBar({ te
       <button type="button" className="icon-btn" onClick={onClose} aria-label="Close find" title="Close (Esc)"><Glyph d={G.close} size={12} stroke={2.4} /></button>
     </div>
   );
-});
+}

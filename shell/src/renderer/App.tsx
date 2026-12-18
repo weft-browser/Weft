@@ -47,7 +47,7 @@ export function App(): JSX.Element | null {
   const [findText, setFindText] = useState('');
   const [findResult, setFindResult] = useState<{ matches: number; active: number } | null>(null);
   const [dlOpen, setDlOpen] = useState(false);
-  const findEl = useRef<HTMLInputElement>(null);
+  const [findTick, setFindTick] = useState(0);
   const [shot, setShot] = useState<string | null>(null);
   const shotWanted = useRef(false);
   const root = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ export function App(): JSX.Element | null {
     if (!tab?.url) return;
     setFindOpen(true);
     if (!findOpen && findText) send({ type: 'find', text: findText, forward: true, fresh: true });
-    setTimeout(() => { findEl.current?.focus(); findEl.current?.select(); }, 0);
+    setFindTick((n) => n + 1);
   };
   const closeFind = (): void => { setFindOpen(false); setFindResult(null); send({ type: 'findStop' }); };
   const findStep = (forward: boolean): void => { if (!findOpen || !findText) openFind(); else send({ type: 'find', text: findText, forward, fresh: false }); };
@@ -252,7 +252,7 @@ export function App(): JSX.Element | null {
         </main>
         {privacyOpen && tab?.url && <PrivacyPanel state={state} ws={ws} tab={tab} onClose={() => { setPrivacyOpen(false); focusRoot(); }} />}
         {envOpen && <EnvPanel state={state} ws={ws} tab={tab} tabKind={envTab} cfgMsg={cfgMsg} customIcons={customIcons} onCustomIcon={(src) => setCustomIcons((c) => (c.includes(src) ? c : c.concat([src])))} onTab={(t) => { setEnvTab(t); setCfgMsg(null); }} onClose={() => { setEnvOpen(false); focusRoot(); }} />}
-        {findOpen && tab?.url && <FindBar ref={findEl} text={findText} result={findResult} onText={setFindText} onClose={closeFind} />}
+        {findOpen && tab?.url && <FindBar focusTick={findTick} text={findText} result={findResult} onText={setFindText} onClose={closeFind} />}
         {dlOpen && <DownloadsPanel state={state} onClose={() => { setDlOpen(false); focusRoot(); }} />}
         {tabsOpen && <TabsPanel state={state} panelRef={tabsPanel} initial={tabsScope} onClose={closeTabs} />}
       </div>
