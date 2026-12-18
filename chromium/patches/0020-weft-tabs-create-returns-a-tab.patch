@@ -1,0 +1,35 @@
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index 1f97f2a980..0e3de1ce3d 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -912,13 +912,27 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+ 
+   // Weft: there are no tabbed browser windows. A tab an extension opens is a
+   // tab of the workspace its profile belongs to, and the shell is what opens
+-  // it. The extension gets no tab object back: Weft's tabs are not in
+-  // Chromium's tab strip model, so there is no id it could use afterwards.
++  // it. Weft's tabs are not in Chromium's tab strip model, so the tab object
++  // the extension gets back carries no id it could use afterwards; it is
++  // still a tab object, because the API promises one and a build with DCHECKs
++  // kills the extension's process for a reply without it (every page of the
++  // extension with it: a crashed tab).
+   if (!base::CommandLine::ForCurrentProcess()->HasSwitch("weft-stock-ui")) {
+     if (weft::WeftUI* ui = weft::WeftUI::Current()) {
+       ui->OpenFromBrowser(Profile::FromBrowserContext(browser_context()),
+                           validated_url_);
+-      return RespondNow(NoArguments());
++      api::tabs::Tab tab;
++      tab.index = 0;
++      tab.window_id = extension_misc::kUnknownWindowId;
++      tab.group_id = -1;
++      tab.active = true;
++      tab.selected = true;
++      tab.highlighted = true;
++      tab.auto_discardable = true;
++      tab.incognito = browser_context()->IsOffTheRecord();
++      tab.pending_url = validated_url_.spec();
++      return RespondNow(has_callback() ? WithArguments(tab.ToValue())
++                                       : NoArguments());
+     }
+   }
+ 

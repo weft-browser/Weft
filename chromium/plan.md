@@ -70,6 +70,13 @@ Built on the fork only (2026-12-18), driven headless with `drive.mjs --serve`:
 | Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Headless has no dialog: check it on a screen |
 | Closing a workspace deletes its storage | ✅ 0018: the profile is deleted from disk when its last workspace closes, including storage a workspace left behind when it joined another. Driven: folder gone, not back after a relaunch |
 
+Lesson: **a dev build kills an extension for an API reply that breaks the schema.** 0011 answered
+`tabs.create` with nothing; with DCHECKs on, the reply validator ends the extension's process, and
+every page of the extension shows the crashed-tab face (1Password's welcome page, #41). The cause
+was in the renderer's minidump under `<user data dir>/Crashpad/pending` (`strings` finds the
+FATAL line). 0020 returns a tab object with no id. Driven with an extension that opens its own
+page.
+
 Never built on either engine: bookmarks, passwords and passkeys. Chromium has the machinery for
 each; Weft's shell has to surface it.
 
