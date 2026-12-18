@@ -1,0 +1,128 @@
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 603c5a4fa4..347507bc6c 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -28,6 +28,7 @@
+ #include "base/no_destructor.h"
+ #include "base/scoped_observation.h"
+ #include "base/one_shot_event.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/thread_pool.h"
+@@ -39,7 +40,10 @@
+ #include "chrome/browser/printing/printing_init.h"
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+ #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
++#include "chrome/browser/profiles/delete_profile_helper.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_metrics.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/apps/platform_apps/platform_app_launch.h"
+ #include "chrome/browser/sessions/session_tab_helper_factory.h"
+@@ -456,11 +460,12 @@ class WeftHandler : public content::WebUIMessageHandler {
+                                 args[2].GetDict().Clone());
+   }
+ 
+-  // [wsId]
++  // [wsId, deleteData]
+   void Wipe(const base::ListValue& args) {
+     AllowJavascript();
+     if (const std::string* ws = Str(args, 0)) {
+-      controller_->WipeWorkspace(*ws);
++      controller_->WipeWorkspace(
++          *ws, args.size() > 1 && args[1].GetIfBool().value_or(false));
+     }
+   }
+ 
+@@ -1560,29 +1565,52 @@ void WeftUI::ApplyEnvironment(Profile* profile, const base::DictValue& env) {
+       static_cast<int>(content_settings::CookieControlsMode::kBlockThirdParty));
+ }
+ 
+-void WeftUI::WipeWorkspace(const std::string& ws_id) {
+-  auto it = workspaces_.find(ws_id);
+-  if (it == workspaces_.end()) {
+-    return;
+-  }
+-  Workspace& ws = *it->second;
+-  if (ws.profile) {
+-    std::vector<std::string> ids;
+-    for (auto& [id, page] : pages_) {
+-      if (page->contents &&
+-          page->contents->GetBrowserContext() == ws.profile) {
+-        ids.push_back(id);
+-      }
+-    }
+-    for (const std::string& id : ids) {
+-      DestroyPage(id);
++void WeftUI::WipeWorkspace(const std::string& ws_id, bool delete_data) {
++  // Its pages first, private tabs included: they live in the profile, or in
++  // an off-the-record profile of it.
++  std::vector<std::string> ids;
++  for (auto& [id, page] : pages_) {
++    if (page->ws_id == ws_id) {
++      ids.push_back(id);
+     }
++  }
++  for (const std::string& id : ids) {
++    DestroyPage(id);
++  }
++  bool disposable = false;
++  auto it = workspaces_.find(ws_id);
++  if (it != workspaces_.end()) {
++    Workspace& ws = *it->second;
++    disposable = ws.disposable;
+     ws.downloads.reset();
+-    if (ws.disposable) {
++    if (ws.disposable && ws.profile) {
+       BaseProfile()->DestroyOffTheRecordProfile(ws.profile);
+     }
++    // Releases the keep-alive: nothing of Weft's holds the profile now.
++    workspaces_.erase(it);
++  }
++  if (!delete_data || disposable) {
++    return;
++  }
++  // The key becomes a directory name: letters, digits, '-' and '_' only, as
++  // the shell makes them, so a bad one can never name another directory.
++  if (ws_id.empty() || ws_id.size() > 64 ||
++      !std::all_of(ws_id.begin(), ws_id.end(), [](char c) {
++        return base::IsAsciiAlphaNumeric(c) || c == '-' || c == '_';
++      })) {
++    LOG(ERROR) << "weft: not deleting storage with an unexpected key";
++    return;
++  }
++  // Chromium's own "delete this profile": it loads the profile if it is not
++  // loaded, clears what it keeps outside its directory, drops it from the
++  // list of profiles and removes the directory.
++  ProfileManager* manager = g_browser_process->profile_manager();
++  const base::FilePath dir = manager->user_data_dir().Append("Weft-" + ws_id);
++  if (manager->GetProfileAttributesStorage().GetProfileAttributesWithPath(
++          dir)) {
++    manager->GetDeleteProfileHelper().MaybeScheduleProfileForDeletion(
++        dir, base::DoNothing(), ProfileMetrics::DELETE_PROFILE_SETTINGS);
+   }
+-  workspaces_.erase(it);
+ }
+ 
+ void WeftUI::ClearSite(const std::string& ws_id,
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.h b/chrome/browser/ui/webui/weft/weft_ui.h
+index 1d39aa9d9b..7748a608dd 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.h
++++ b/chrome/browser/ui/webui/weft/weft_ui.h
+@@ -69,9 +69,11 @@ class WeftUI : public content::WebUIController {
+   void SetEnvironment(const std::string& ws_id,
+                       bool disposable,
+                       base::DictValue env);
+-  // Forgets a workspace; a disposable one's off-the-record profile, and so
+-  // everything it stored, goes with it.
+-  void WipeWorkspace(const std::string& ws_id);
++  // Forgets a workspace's storage and closes the pages in it. A disposable
++  // one's off-the-record profile, and so everything it stored, goes with it.
++  // `delete_data` deletes a persistent one's profile from disk as well, loaded
++  // or not: cookies, logins, history, extensions.
++  void WipeWorkspace(const std::string& ws_id, bool delete_data);
+   // Cookies, storage and cache of one site (its registrable domain) in one
+   // workspace's profile; `done` runs when they are gone.
+   void ClearSite(const std::string& ws_id,

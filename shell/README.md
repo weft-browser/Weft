@@ -81,7 +81,7 @@ for a new tab, `⌥`-click for a new private tab.
 - `src/shared/` — pure: `model.ts` and its mutations (`ops.ts`), the environment file
   (`envfile.ts`), the saved state (`snapshot.ts`), the keymap (`keys.ts`), the command and event
   protocol (`ipc.ts`), tab triage (`triage.ts`), the page reader (`readable.ts`), the tracker list
-  (`trackers.ts`), WireGuard config parsing (`wg.ts`), Web Store package parsing (`crx.ts`).
+  (`trackers.ts`), WireGuard config parsing (`wg.ts`).
 - `src/renderer/` — the React shell. It holds UI-only state; the browser model arrives as `state`
   events and changes only through commands sent over `window.weft` (`api.ts`).
 - `../chromium/shell/` — the other half: `controller.ts` owns the model at runtime and calls the

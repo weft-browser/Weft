@@ -2,7 +2,6 @@
 import type { TunnelStatus } from './wg';
 
 export type Network = 'direct' | 'vpn' | 'proxy' | 'tor';
-export type Fingerprint = 'standard' | 'randomized' | 'strict';
 export type Icon = { kind: 'letter' } | { kind: 'svg'; id: string } | { kind: 'img'; src: string };
 
 export interface Env {
@@ -11,7 +10,6 @@ export interface Env {
   proxy: string;
   locale: string;
   tz: string;
-  fp: Fingerprint;
   disposable: boolean;
   ext: Record<string, boolean>;
 }
@@ -73,6 +71,40 @@ export interface ClosedTab {
 /** An extension's toolbar button in the current workspace. `icon` is a data: URL, or empty. */
 export interface ExtAction { id: string; name: string; title: string; popup: boolean; icon: string; }
 
+/** A file a page asked to save. Live only: the list is this run's, never written to state.json. */
+export type DownloadPhase = 'progress' | 'done' | 'cancelled' | 'failed' | 'dangerous';
+export interface Download {
+  id: string;
+  /** The storage it was downloaded in (storageKey), and the private tab that started it ('' when none). */
+  storage: string;
+  tab: string;
+  name: string;
+  url: string;
+  path: string;
+  received: number;
+  /** 0 when the server did not say. */
+  total: number;
+  phase: DownloadPhase;
+}
+export const DOWNLOADS_LIMIT = 50;
+
+/** 1536 -> "1.5 KB". Decimal steps of 1024, one decimal below 10. */
+export function bytes(n: number): string {
+  if (!(n > 0)) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const v = n / Math.pow(1024, i);
+  return (i === 0 || v >= 10 ? String(Math.round(v)) : v.toFixed(1)) + ' ' + units[i];
+}
+
+export function downloadStatus(d: Download): string {
+  if (d.phase === 'done') return bytes(d.received);
+  if (d.phase === 'cancelled') return 'Cancelled';
+  if (d.phase === 'failed') return 'Failed';
+  if (d.phase === 'dangerous') return 'This kind of file can harm your computer. Keep it or discard it';
+  return d.total > 0 ? bytes(d.received) + ' of ' + bytes(d.total) + ' · ' + Math.min(100, Math.floor((d.received / d.total) * 100)) + '%' : bytes(d.received);
+}
+
 export interface BrowserState {
   workspaces: Workspace[];
   activeWs: number;
@@ -97,6 +129,8 @@ export interface BrowserState {
   dataDir: string;
   /** Toolbar actions of the current workspace's extensions. Absent on engines that have none. */
   extActions?: ExtAction[];
+  /** This run's downloads, oldest first; a private tab's go when the tab does. */
+  downloads: Download[];
   /** Self-update, for the palette and the toast. Engine-neutral: the fork reports through the same shape. */
   update: UpdateState;
 }
@@ -107,13 +141,6 @@ export interface UpdateState { phase: UpdatePhase; current: string; version: str
 
 export const NETS: Network[] = ['direct', 'vpn', 'proxy', 'tor'];
 export const NET_NAMES: Record<Network, string> = { direct: 'Direct', vpn: 'VPN', proxy: 'Proxy', tor: 'Tor' };
-export const FPS: Fingerprint[] = ['standard', 'randomized', 'strict'];
-export const FP_NAMES: Record<Fingerprint, string> = { standard: 'Standard', randomized: 'Randomized', strict: 'Strict' };
-export const FP_HELP: Record<Fingerprint, string> = {
-  standard: 'Looks like a normal Chromium browser. Best site compatibility.',
-  randomized: 'Canvas, audio and font readings would vary per site and session. Not applied yet in this build.',
-  strict: 'Everyone in strict mode would look the same. Not applied yet in this build.'
-};
 export const LOCALES = ['en-US', 'en-GB', 'it-IT', 'de-CH', 'en-SG'];
 export const TIMEZONES = ['America/Los_Angeles', 'America/New_York', 'Europe/Zurich', 'Europe/Rome', 'Europe/Berlin', 'Asia/Singapore', 'UTC'];
 export const DEFAULT_REGIONS = ['Seattle, US', 'New York, US', 'Zurich, CH', 'Frankfurt, DE', 'Milan, IT', 'Singapore, SG'];
@@ -157,7 +184,7 @@ export function uid(prefix = 'id'): string {
 }
 
 export function mkEnv(o: Partial<Env> | null | undefined, extNames: string[]): Env {
-  const base: Env = { network: 'direct', region: DEFAULT_REGIONS[0]!, proxy: '', locale: 'en-US', tz: 'America/Los_Angeles', fp: 'standard', disposable: false, ext: {} };
+  const base: Env = { network: 'direct', region: DEFAULT_REGIONS[0]!, proxy: '', locale: 'en-US', tz: 'America/Los_Angeles', disposable: false, ext: {} };
   const env: Env = { ...base, ...(o ?? {}), ext: {} };
   const ext: Record<string, boolean> = {};
   extNames.forEach((n) => { ext[n] = !!(o?.ext && o.ext[n]); });
@@ -244,8 +271,7 @@ export function seenAs(env: Env, configured: string[] = [], status: Record<strin
   }
   if (env.network === 'proxy') ip = 'the proxy ' + (env.proxy || '(not set)');
   if (env.network === 'tor') ip = 'a Tor exit node';
-  const fp = env.fp === 'standard' ? 'standard fingerprint' : env.fp + ' fingerprint (not applied yet)';
-  return ip + ' · ' + env.locale + ' · ' + env.tz + ' · ' + fp;
+  return ip + ' · ' + env.locale + ' · ' + env.tz;
 }
 
 export function looksLikeUrl(raw: string): boolean {

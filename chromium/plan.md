@@ -31,7 +31,7 @@ Verify the ❓ rows on a build.
 | Save page as text | ❌ needs the reader run in the page and a save dialog (`shell/src/shared/readable.ts` is ready) | `src/main/browser.ts` (`savePage`), `src/preload/tab.ts` |
 | Extensions: per workspace, page scripts run, tabs they open land in Weft | ✅ 0008, 0011 (driven: on in one workspace, absent in the other) | `src/main/sessions.ts` |
 | Extensions: toolbar buttons and popups | ⚠️ 0011: a button per action, the popup as a page under the toolbar (fixed 400×560; Esc inside the popup does not close it, a click outside does). Not yet: badges, per-tab icons and titles, `tabs.query` seeing Weft's tabs | — |
-| Chrome Web Store install | ✅ natively: open the store in a tab of the workspace and add the extension; it installs into that workspace's profile only. The Environment panel's install-by-link field is not wired | `src/main/webstore.ts` |
+| Chrome Web Store install | ✅ natively: open the store in a tab of the workspace and add the extension; it installs into that workspace's profile only. | `src/main/webstore.ts` |
 | VPN: one WireGuard tunnel per region, fail closed | ❌ (`shell/src/shared/wg.ts` is ready) | `src/main/tunnels.ts`, `test/tunnels.test.ts`, `test/fixtures/fake-wireproxy.mjs` |
 | Link hints (` f), ⌥-click for a private tab | ❌ | `src/preload/tab.ts` |
 | Right-click menu inside a page | ❌ | `src/main/browser.ts` (`pageMenu`) |

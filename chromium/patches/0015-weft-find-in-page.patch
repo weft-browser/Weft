@@ -1,0 +1,77 @@
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 11ebe50658..a7e9c5ea58 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -69,6 +69,7 @@
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
++#include "content/public/common/stop_find_action.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/url_data_source.h"
+ #include "content/public/browser/web_contents.h"
+@@ -85,6 +86,7 @@
+ #include "third_party/blink/public/common/input/web_keyboard_event.h"
+ #include "third_party/blink/public/common/page/page_zoom.h"
+ #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
++#include "third_party/blink/public/mojom/frame/find_in_page.mojom.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/events/keycodes/dom/dom_code.h"
+ #include "ui/events/keycodes/dom/dom_key.h"
+@@ -553,6 +555,21 @@ class WeftHandler : public content::WebUIMessageHandler {
+       }
+     } else if (*action == "focus") {
+       page->Focus();
++    } else if (*action == "find") {
++      // {text, forward, fresh}: a new search, or a step to the next or the
++      // previous match of the one running. Replies arrive as "find" events.
++      const base::DictValue* find =
++          args.size() > 2 ? args[2].GetIfDict() : nullptr;
++      const std::string* text = find ? find->FindString("text") : nullptr;
++      if (text && !text->empty()) {
++        auto options = blink::mojom::FindOptions::New();
++        options->forward = find->FindBool("forward").value_or(true);
++        options->new_session = find->FindBool("fresh").value_or(true);
++        page->Find(base::UTF8ToUTF16(*text), std::move(options),
++                   /*skip_delay=*/false, [](int request_id) {});
++      }
++    } else if (*action == "stopFind") {
++      page->StopFinding(content::STOP_FIND_ACTION_KEEP_SELECTION);
+     } else {
+       VLOG(1) << "weft: unknown page action " << *action;
+     }
+@@ -678,6 +695,18 @@ class PageObserver : public content::WebContentsObserver,
+         candidates.empty() ? std::string() : candidates[0]->icon_url.spec();
+     Sync();
+   }
++  void DidReceiveFindReply(int request_id,
++                           int number_of_matches,
++                           const gfx::Rect& selection_rect,
++                           int active_match_ordinal,
++                           bool final_update) override {
++    // -1 is "not known yet" for either number: the shell keeps what it has.
++    base::DictValue e = Event("find");
++    e.Set("matches", number_of_matches);
++    e.Set("active", active_match_ordinal);
++    e.Set("final", final_update);
++    ui_->Emit(std::move(e));
++  }
+   void PrimaryMainFrameRenderProcessGone(
+       base::TerminationStatus status) override {
+     base::DictValue e = Event("crashed");
+@@ -1317,9 +1346,15 @@ bool WeftUI::OnPageKey(const std::string& page_id,
+   // on which keys the page never sees.
+   const bool modifier =
+       key == "Shift" || key == "Control" || key == "Alt" || key == "Meta";
++  // Shortcuts the shell owns even with a page focused (keys.ts
++  // shortcutAction): find, find next, print. They do not start the prefix.
++  const bool shortcut = meta && !ctrl && !alt &&
++                        (key == "f" || key == "g" || key == "G" || key == "p");
+   bool consumed;
+   if (modifier) {
+     consumed = leader_;
++  } else if (!leader_ && shortcut) {
++    consumed = true;
+   } else if (!leader_) {
+     consumed = (ctrl && code == "Space") ||
+                (key == "`" && !in_input && !ctrl && !meta && !alt);

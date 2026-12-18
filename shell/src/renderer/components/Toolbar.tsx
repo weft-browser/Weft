@@ -12,6 +12,8 @@ interface Props {
   draft: string;
   privacyOpen: boolean;
   envOpen: boolean;
+  dlOpen: boolean;
+  onToggleDownloads: () => void;
   onDraft: (v: string) => void;
   onEditing: (on: boolean) => void;
   onTogglePrivacy: () => void;
@@ -66,6 +68,14 @@ export const Toolbar = forwardRef<HTMLInputElement, Props>(function Toolbar(p, r
           {a.icon ? <img src={a.icon} alt="" width={18} height={18} /> : <span aria-hidden="true" className="ext-letter">{(a.name.charAt(0) || '?').toUpperCase()}</span>}
         </button>
       ))}
+      {p.state.downloads.length > 0 && (() => {
+        const active = p.state.downloads.filter((d) => d.phase === 'progress' || d.phase === 'dangerous').length;
+        return (
+          <button type="button" className="icon-btn" style={{ position: 'relative' }} onClick={p.onToggleDownloads} aria-expanded={p.dlOpen} aria-label={'Downloads' + (active ? ', ' + active + ' in progress' : '')} title="Downloads (` w)">
+            <Glyph d={G.download} />{active > 0 && <span aria-hidden="true" className="dl-badge">{active}</span>}
+          </button>
+        );
+      })()}
       {tab?.loading && <div aria-hidden="true" className="loadbar" style={{ background: ws.color }} />}
     </div>
   );

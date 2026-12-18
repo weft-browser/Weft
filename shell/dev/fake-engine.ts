@@ -17,6 +17,7 @@ export function titleOf(url: string): string {
 
 export class FakeEngine {
   private pages = new Map<string, FakePage>();
+  private finds = 0;
   /** Every message received, newest last: what a test or a curious developer reads. */
   readonly log: { message: string; args: unknown[] }[] = [];
 
@@ -42,8 +43,8 @@ export class FakeEngine {
         this.later(() => this.emit(id, false, false));
         return;
       }
-      case 'page': this.act(String(args[0]), String(args[1]), args[2] as string | number | null); return;
-      default: return;   // setEnv, wipe, setTrackers, setAllow, setLeader: accepted, not enforced
+      case 'page': this.act(String(args[0]), String(args[1]), args[2]); return;
+      default: return;   // setEnv, wipe, setTrackers, setAllow, setLeader, download: accepted, not enforced
     }
   };
 
@@ -54,15 +55,26 @@ export class FakeEngine {
     return out.sort();
   }
 
-  private act(id: string, action: string, arg: string | number | null): void {
+  /** A pretend download in a storage, for looking at the list: `weftDev.fakeDownload('<storage key>')` in the console. */
+  fakeDownload(ws: string, name = 'report.pdf', total = 4_200_000): void {
+    const guid = 'dl-' + (++this.finds);
+    const at = (received: number, phase: string): void => this.hooks().event({ type: 'download', guid, ws, page: '', name, url: 'https://files.example/' + name, path: '~/Downloads/' + name, received, total, phase });
+    at(0, 'progress');
+    this.later(() => at(total / 2, 'progress'));
+    this.later(() => this.later(() => at(total, 'done')));
+  }
+
+  private act(id: string, action: string, arg: unknown): void {
     const p = this.pages.get(id);
     if (!p) return;
+    // Nothing is searched: three pretend matches, so the bar and its count can be worked on.
+    if (action === 'find') { const a = arg as { forward: boolean; fresh: boolean }; this.finds = a.fresh ? 1 : ((this.finds - 1 + (a.forward ? 1 : 2)) % 3) + 1; this.hooks().event({ type: 'find', id, matches: 3, active: this.finds, final: true }); return; }
     if (action === 'destroy') { this.pages.delete(id); return; }
     if (action === 'navigate' && typeof arg === 'string') { p.history = p.history.slice(0, p.pos + 1).concat([{ url: arg, title: titleOf(arg) }]); p.pos = p.history.length - 1; }
     else if (action === 'back' && p.pos > 0) p.pos -= 1;
     else if (action === 'forward' && p.pos < p.history.length - 1) p.pos += 1;
     else if (action === 'goToIndex' && typeof arg === 'number' && arg >= 0 && arg < p.history.length) p.pos = arg;
-    else if (action !== 'reload') return;   // zoom, focus, stop: nothing to show
+    else if (action !== 'reload') return;   // zoom, focus, stop, stopFind, print: nothing to show
     this.emit(id, true, true);
     this.later(() => this.emit(id, false, false));
   }

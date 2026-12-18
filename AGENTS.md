@@ -18,7 +18,7 @@ here, so opening the repo loads them:
 A keyboard-first desktop **browser organised as workspaces × tabs**, in the spirit of
 [Herdr](https://github.com/herdr) (the terminal workspace manager for AI coding agents): a sidebar
 rail of workspaces, each with its own tabs, storage partition and **environment** — network route
-(direct / VPN region / proxy / Tor), locale, timezone, fingerprint mode, extensions, and a
+(direct / VPN region / proxy / Tor), locale, timezone, extensions, and a
 **disposable** lifecycle that wipes everything on close. A prefix key (`` ` `` or Ctrl+Space) drives
 it like tmux. 
 
@@ -81,8 +81,7 @@ and where it was.
   values are stable; a new key is optional-with-default on read. Treat it as persisted data under
   the testing rule in `rules/engineering.md`.
 - **Honest about what the environment enforces.** Weft only *claims* what the engine actually
-  applies: proxy / Tor / locale / timezone / tracker blocking are enforced; VPN tunnels, extension
-  page scripts and fingerprint modes beyond `standard` are not yet, and each says so where it is
+  applies: proxy / Tor / locale / timezone / tracker blocking are enforced; VPN tunnels are not yet, and say so where they are
   chosen (a command the engine cannot serve answers with a toast, never silence). Never let the chip or the "This site sees" line overstate it.
 - **The shell process owns the model.** (2026-11-08.) The trusted `chrome://weft` process runs
   the TypeScript model, ops and formats plus the controller; the browser process is an engine

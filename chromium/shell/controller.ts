@@ -5,10 +5,10 @@
 // tunnels, extensions, the HUD window, link hints, persistence, timezone emulation; each says so
 // where it is reached, so the shell never claims more than the engine enforces.
 import type { Command, Event, HudState, WeftApi } from '../../shell/src/shared/ipc';
-import { MODIFIER_KEYS, leaderAction, type UiAction } from '../../shell/src/shared/keys';
+import { MODIFIER_KEYS, leaderAction, shortcutAction, type UiAction } from '../../shell/src/shared/keys';
 import {
   DEFAULT_REGIONS, DISPOSABLE_COLOR, GROUP_COLORS, PALETTE, hostOf, mkEnv, newTab, newWorkspace, nextZoom, normHex, slug, storageKey, titleFor, toNavigation,
-  type BrowserState, type ClosedTab, type Env, type ExtAction, type Group, type Tab, type Workspace
+  type BrowserState, type ClosedTab, type Download, type Env, type ExtAction, type Group, type Tab, type Workspace
 } from '../../shell/src/shared/model';
 import { cfgIcon, colorFromFile, envFromFile, parse as parseEnv, serialize } from '../../shell/src/shared/envfile';
 import { decodeSnapshot, encodeSnapshot } from '../../shell/src/shared/snapshot';
@@ -46,6 +46,9 @@ export class Controller {
   /** Extension toolbar actions per workspace id, as the engine last reported them. */
   private actions = new Map<string, ExtAction[]>();
   private popup: { host: HTMLDivElement; back: HTMLDivElement } | null = null;
+  private downloads: Download[] = [];
+  /** The tab a find is running in. */
+  private finding: string | null = null;
   private listeners = new Set<(e: Event) => void>();
   private timers: { emit?: number; close?: number; toast?: number; save?: number } = {};
   private booted!: () => void;
@@ -158,6 +161,7 @@ export class Controller {
       workspaces: this.ws, activeWs: this.activeWs, closed: this.closed, leader: this.leader, pendingCloseWs: this.pendingClose,
       extensions: this.extensions, vpnRegions: DEFAULT_REGIONS, vpnConfigured: [], vpnStatus: {}, vpnEngine: false, vpnDir: '', allow: this.allow,
       renameGroup: this.renameGroup, uiScale: this.uiScale, dataDir: this.dataDir,
+      downloads: this.downloads,
       extActions: this.ws.length ? this.actions.get(storageKey(this.cur())) ?? [] : [],
       update: { phase: 'off', current: this.version, version: '', percent: 0, detail: '' }
     };
@@ -167,6 +171,9 @@ export class Controller {
     if (this.timers.emit) return;
     this.timers.emit = window.setTimeout(() => { this.timers.emit = undefined; this.send({ type: 'state', state: this.state() }); this.scheduleSave(); }, 0);
   }
+
+  /** State that changes many times a second (download progress): shown, not saved. */
+  private emitLive(): void { this.send({ type: 'state', state: this.state() }); }
 
   private send(e: Event): void { this.listeners.forEach((cb) => cb(e)); }
 
@@ -338,6 +345,9 @@ export class Controller {
   }
 
   private destroyTab(tab: Tab): void {
+    if (this.finding === tab.id) this.finding = null;
+    // A private tab's downloads are not listed after it: its storage is gone, and so is the trace.
+    if (tab.private) this.downloads = this.downloads.filter((d) => d.tab !== tab.id);
     const page = this.pages.get(tab.id);
     if (!page) return;
     page.embed.remove();
@@ -356,6 +366,7 @@ export class Controller {
       this.openLink(e.url, { ws: i >= 0 ? i : this.activeWs, activate: true });
       return;
     }
+    if (e.type === 'download') { this.onDownload(e); return; }
     const f = this.find(e.id);
     if (!f) return;
     const { ws, tab, wi } = f;
@@ -383,7 +394,33 @@ export class Controller {
       case 'openLink': this.openLink(e.url, { ws: wi, private: tab.private, activate: e.activate }); break;
       case 'key': this.handleKey(e); break;
       case 'blocked': tab.blocked += 1; this.emit(); break;
+      case 'find': if (this.finding === tab.id && tab === this.tabOf(this.cur()) && e.matches >= 0) this.send({ type: 'find', matches: e.matches, active: Math.max(0, e.active) }); break;
     }
+  }
+
+  private onDownload(e: Extract<PageEvent, { type: 'download' }>): void {
+    const before = this.downloads.find((d) => d.id === e.guid);
+    if (e.phase === 'removed') {
+      if (before) { this.downloads = this.downloads.filter((d) => d !== before); this.emitLive(); }
+      return;
+    }
+    // A private tab that closed while its download was still reporting stays unlisted.
+    if (e.page && !this.findTab(e.page)) return;
+    const name = e.name || titleFor(e.url);
+    this.downloads = ops.upsertDownload(this.downloads, { id: e.guid, storage: e.ws, tab: e.page, name, url: e.url, path: e.path, received: e.received, total: e.total, phase: e.phase });
+    if (!before) this.toast('Downloading ' + name + ' · ` w shows downloads');
+    else if (before.phase !== e.phase) {
+      if (e.phase === 'done') this.toast('Downloaded ' + name + ' · ` w shows it');
+      else if (e.phase === 'failed') this.toast('The download of ' + name + ' failed');
+      else if (e.phase === 'dangerous') this.toast(name + ' can harm your computer · keep or discard it in downloads (` w)');
+    }
+    this.emitLive();
+  }
+
+  private stopFind(): void {
+    const t = this.finding ? this.findTab(this.finding) : null;
+    this.finding = null;
+    if (t && this.pages.has(t.id)) engine.page(t.id, 'stopFind');
   }
 
   private applyZoom(ws: Workspace, tab: Tab): void {
@@ -404,6 +441,11 @@ export class Controller {
   /** The shell routes key-downs here (pages will, through the engine, in Phase 3). Returns true when consumed. */
   private handleKey(k: { key: string; ctrl: boolean; meta: boolean; alt: boolean; code: string; inInput: boolean }): boolean {
     if (MODIFIER_KEYS.has(k.key)) return this.leader;
+    const sc = this.leader ? null : shortcutAction(k);
+    if (sc) {
+      if (sc.kind === 'ui') this.ui(sc.ui); else this.dispatch(sc.cmd);
+      return true;
+    }
     if (!this.leader) {
       const isLeader = (k.ctrl && k.code === 'Space') || (k.key === '`' && !k.inInput && !k.ctrl && !k.meta && !k.alt);
       if (!isLeader) return false;
@@ -490,6 +532,25 @@ export class Controller {
         break;
       }
       case 'hints': this.toast('Link hints' + (NOT_YET)); break;
+      case 'find': {
+        const t = this.tabOf(ws);
+        if (!t || !this.pages.has(t.id)) break;
+        if (!cmd.text) { this.stopFind(); this.send({ type: 'find', matches: 0, active: 0 }); break; }
+        if (this.finding && this.finding !== t.id) this.stopFind();
+        this.finding = t.id;
+        engine.page(t.id, 'find', { text: cmd.text, forward: cmd.forward, fresh: cmd.fresh });
+        break;
+      }
+      case 'findStop': this.stopFind(); this.focusPage(); break;
+      case 'print': { const t = this.tabOf(ws); if (t && this.pages.has(t.id)) engine.page(t.id, 'print'); else this.toast('Nothing to print: this tab has no page'); break; }
+      case 'download': {
+        const d = this.downloads.find((x) => x.id === cmd.id);
+        if (!d) break;
+        if (cmd.act === 'forget') { if (d.phase !== 'progress' && d.phase !== 'dangerous') { this.downloads = this.downloads.filter((x) => x !== d); this.emitLive(); } }
+        else engine.download(d.id, cmd.act);
+        break;
+      }
+      case 'clearDownloads': this.downloads = this.downloads.filter((d) => d.phase === 'progress' || d.phase === 'dangerous'); this.emitLive(); break;
       case 'layout': break;   // the page is an element of this document; nothing to place
       case 'overlay': if (!cmd.on) this.focusPage(); break;   // the shell paints over the embed on its own
       case 'focusPage': this.focusPage(); break;
@@ -500,7 +561,6 @@ export class Controller {
       case 'openVpnDir': this.toast('VPN tunnels' + NOT_YET); break;
       case 'checkUpdates': this.toast('This build does not update itself'); break;
       case 'installUpdate': break;
-      case 'installExt': this.send({ type: 'ext', ok: false, text: 'Web Store installs' + NOT_YET }); break;
       case 'pageShot': this.send({ type: 'shot', jpeg: null }); break;   // no still needed: the rail paints over the embed
     }
   }
@@ -557,7 +617,8 @@ export class Controller {
     if (w.env.disposable || this.pendingClose === w.id) { this.closeWs(i); return; }
     this.pendingClose = w.id;
     this.emit();
-    this.toast('Press again to close ' + w.name + ' and its ' + w.tabs.length + ' tabs');
+    const kept = ops.sharers(this.ws, w);
+    this.toast('Press again to close ' + w.name + ' and its ' + w.tabs.length + ' tabs. ' + (kept.length ? 'Its cookies and logins stay with ' + kept[0]!.name : 'Its cookies, logins and history are deleted'));
     window.clearTimeout(this.timers.close);
     this.timers.close = window.setTimeout(() => { this.pendingClose = null; this.emit(); }, 3000);
   }
@@ -566,12 +627,16 @@ export class Controller {
     const w = this.ws[i];
     if (!w || this.ws.length <= 1) return;
     w.tabs.forEach((t) => this.destroyTab(t));
-    // The engine forgets a storage, and closes its pages, only when its last workspace goes.
-    if (!ops.sharers(this.ws, w).length) engine.wipe(storageKey(w));
+    const kept = ops.sharers(this.ws, w);
     this.activeWs = ops.removeWorkspace(this.ws, i, this.activeWs) ?? this.activeWs;
+    // A storage goes, from disk too, when its last workspace does: the one this workspace was on,
+    // and its own if it left that behind to share someone else's.
+    const freed = ops.freedStorage(this.ws, w);
+    freed.forEach((k) => engine.wipe(k, true));
+    this.downloads = this.downloads.filter((d) => !freed.includes(d.storage));
     this.closed = this.closed.filter((c) => c.wsId !== w.id);
     this.pendingClose = null;
-    this.toast(w.env.disposable ? w.name + ' wiped: cookies, history and cache deleted' : 'Closed ' + w.name);
+    this.toast(w.env.disposable ? w.name + ' wiped: cookies, history and cache deleted' : kept.length ? 'Closed ' + w.name + '. Its storage stays with ' + kept[0]!.name : 'Closed ' + w.name + ' and deleted its cookies, logins and history');
     this.showTab();
     this.emit();
   }
@@ -600,7 +665,9 @@ export class Controller {
     if (storageKey(ws) === old) return;
     this.closePopup();
     ws.tabs.forEach((t) => this.destroyTab(t));
-    if (!this.ws.some((x) => storageKey(x) === old)) engine.wipe(old);
+    // Its own storage is forgotten, not deleted: it gets it back if it stops sharing. Storage it
+    // was given when it left a group can never be returned to, so that goes from disk.
+    if (!this.ws.some((x) => storageKey(x) === old)) engine.wipe(old, old !== ws.id);
     const warnings = this.sessionFor(ws);
     this.refreshActions(storageKey(ws));
     this.showTab();

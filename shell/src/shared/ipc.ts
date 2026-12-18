@@ -55,6 +55,15 @@ export type Command =
   | { type: 'toggleProtection' }
   | { type: 'clearSiteData' }
   | { type: 'hints' }
+  /** Search the current page: a new search (`fresh`), or a step to the next / previous match. Empty text ends it. */
+  | { type: 'find'; text: string; forward: boolean; fresh: boolean }
+  /** Leave find: the highlights go, the selection stays, focus returns to the page. */
+  | { type: 'findStop' }
+  /** The system print dialog for the current page (it also saves as PDF). */
+  | { type: 'print' }
+  /** `forget` only takes a finished download off the list; `discard` also deletes a file kept back as dangerous. */
+  | { type: 'download'; id: string; act: 'cancel' | 'open' | 'show' | 'keep' | 'discard' | 'forget' }
+  | { type: 'clearDownloads' }
   | { type: 'layout'; rect: Rect }
   | { type: 'overlay'; on: boolean }
   | { type: 'focusPage' }
@@ -66,8 +75,6 @@ export type Command =
   | { type: 'checkUpdates' }
   /** Quit and relaunch on the downloaded version; ignored unless one is ready. */
   | { type: 'installUpdate' }
-  /** A Web Store link or id: download, unpack into the extensions folder, switch it on here. */
-  | { type: 'installExt'; ref: string }
   /** A still of the live page, so the shell can show it under something that must float over the page. */
   | { type: 'pageShot' };
 
@@ -77,8 +84,9 @@ export type Event =
   | { type: 'state'; state: BrowserState }
   | { type: 'ui'; action: UiAction }
   | { type: 'cfg'; ok: boolean; text: string }
-  | { type: 'ext'; ok: boolean; text: string }
   | { type: 'shot'; jpeg: Uint8Array | null }
+  /** Matches of the running find in the current tab; `active` is 1-based, 0 when there is none. */
+  | { type: 'find'; matches: number; active: number }
   | { type: 'hud'; hud: HudState };
 
 export const CH = { command: 'weft:command', event: 'weft:event', state: 'weft:state', hud: 'weft:hud' } as const;

@@ -1,6 +1,6 @@
 // The per-workspace environment file: <slug>.env.toml. Persisted data — a versioned contract.
 import { parse as parseToml } from 'smol-toml';
-import { DEFAULT_REGIONS, FPS, ICONS, NETS, iconPath, isHex, mkEnv, normHex, type Env, type Fingerprint, type Icon, type Network, type Workspace } from './model';
+import { DEFAULT_REGIONS, ICONS, NETS, iconPath, isHex, mkEnv, normHex, type Env, type Icon, type Network, type Workspace } from './model';
 
 export interface EnvFile {
   name?: string;
@@ -11,7 +11,6 @@ export interface EnvFile {
   proxy?: string;
   locale?: string;
   timezone?: string;
-  fingerprint?: Fingerprint;
   disposable?: boolean;
   start?: string[];
   pinned?: string[];
@@ -41,7 +40,6 @@ export function serialize(w: Workspace): string {
     'proxy = ' + q(e.proxy),
     'locale = ' + q(e.locale),
     'timezone = ' + q(e.tz),
-    'fingerprint = ' + q(e.fp) + '   # standard | randomized | strict',
     'disposable = ' + (e.disposable ? 'true' : 'false'),
     'start = [' + urls.map(q).join(', ') + ']',
     'pinned = [' + w.tabs.filter((t) => t.pinned && t.url).map((t) => q(t.url)).join(', ') + ']',
@@ -82,7 +80,6 @@ export function parse(text: string, vpnRegions: string[] = DEFAULT_REGIONS): Par
     out.proxy = str('proxy');
     out.locale = str('locale');
     out.timezone = str('timezone');
-    out.fingerprint = str('fingerprint') as Fingerprint | undefined;
     if (raw.disposable !== undefined) {
       if (typeof raw.disposable !== 'boolean') throw new Error('disposable must be true or false');
       out.disposable = raw.disposable;
@@ -115,7 +112,6 @@ export function parse(text: string, vpnRegions: string[] = DEFAULT_REGIONS): Par
     return { ok: false, error: (e as Error).message };
   }
   if (out.network && !NETS.includes(out.network)) return { ok: false, error: 'network must be direct, vpn, proxy or tor' };
-  if (out.fingerprint && !FPS.includes(out.fingerprint)) return { ok: false, error: 'fingerprint must be standard, randomized or strict' };
   if (out.color && !isHex(out.color)) return { ok: false, error: 'color must be a hex value like #6aa9ff or #6af' };
   if (out.icon && out.icon !== 'letter' && out.icon !== 'custom' && !iconPath(out.icon)) return { ok: false, error: 'icon must be letter, custom or one of: ' + ICONS.map((i) => i[0]).join(', ') };
   if (out.network === 'vpn' && out.region && !vpnRegions.includes(out.region)) return { ok: false, error: 'region must be one of: ' + vpnRegions.join(', ') };
@@ -141,7 +137,6 @@ export function envFromFile(d: EnvFile, prev: Env | null, extNames: string[]): E
     proxy: typeof d.proxy === 'string' ? d.proxy : p.proxy,
     locale: d.locale ?? p.locale,
     tz: d.timezone ?? p.tz,
-    fp: d.fingerprint ?? p.fp,
     disposable: typeof d.disposable === 'boolean' ? d.disposable : p.disposable,
     ext
   };

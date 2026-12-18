@@ -1,7 +1,7 @@
 // The shell's side of the engine protocol: what Electron's WebContents/session gave browser.ts,
 // over chrome.send. Replies come back through window.__weft.resolve(requestId, reply), events
 // through window.__weft.event(event). The browser side is chrome/browser/ui/webui/weft/weft_ui.cc.
-import type { ExtAction, HistEntry } from '../../shell/src/shared/model';
+import type { DownloadPhase, ExtAction, HistEntry } from '../../shell/src/shared/model';
 
 declare const chrome: { send(message: string, args?: unknown[]): void };
 
@@ -20,6 +20,11 @@ export type PageEvent =
   | { type: 'openUrl'; ws: string; url: string }
   /** A workspace's set of extensions changed. */
   | { type: 'extChanged'; ws: string }
+  /** Matches of the find running in a page; -1 is "not known yet" for either number. */
+  | { type: 'find'; id: string; matches: number; active: number; final: boolean }
+  /** A download that started in this run, and each step of it. `ws` is a storage key; `page` the private tab it belongs to, or ''. */
+  | { type: 'download'; guid: string; ws: string; page: string; name: string; url: string; path: string; received: number; total: number; phase: DownloadPhase }
+  | { type: 'download'; guid: string; phase: 'removed' }
   /** Something the engine could not do, for a toast (an extension that did not load). */
   | { type: 'warn'; text: string };
 
@@ -42,7 +47,8 @@ const listeners = new Set<(e: PageEvent) => void>();
 const ask = <T>(message: string, args: unknown[] = []): Promise<T> =>
   new Promise<T>((res) => { const id = 'r' + (++seq); pending.set(id, res as (reply: unknown) => void); chrome.send(message, [id, ...args]); });
 
-export type PageAction = 'navigate' | 'back' | 'forward' | 'reload' | 'stop' | 'goToIndex' | 'zoom' | 'focus' | 'destroy';
+export type PageAction = 'navigate' | 'back' | 'forward' | 'reload' | 'stop' | 'goToIndex' | 'zoom' | 'focus' | 'destroy' | 'find' | 'stopFind' | 'print';
+export interface FindArg { text: string; forward: boolean; fresh: boolean; }
 
 export const engine = {
   boot: () => ask<{ version: string; dataDir: string }>('getBoot'),
@@ -57,11 +63,13 @@ export const engine = {
   listExtensions: () => ask<{ names: string[] }>('listExtensions'),
   /** A page (a WebContents) with the shell's id for it, in the workspace's profile; the reply names the surface-embed content id to paint it with. */
   createPage: (id: string, url: string, ws: string, mode: PageMode) => ask<{ contentId?: string; error?: string }>('createPage', [id, url, ws, mode]),
-  page: (id: string, action: PageAction, arg: string | number | null = null): void => chrome.send('page', [id, action, arg]),
+  page: (id: string, action: PageAction, arg: string | number | FindArg | null = null): void => chrome.send('page', [id, action, arg]),
   /** Applied to the workspace's profile now, or when it loads; creates the profile if it does not exist yet. */
   setEnv: (ws: string, disposable: boolean, env: EngineEnv): void => chrome.send('setEnv', [ws, disposable, env]),
-  /** Forget a workspace; a disposable one's storage goes with it. */
-  wipe: (ws: string): void => chrome.send('wipe', [ws]),
+  /** Forget a storage and close its pages; a disposable one's data goes with it. `deleteData` also
+   *  deletes a persistent one's profile from disk, whether it is loaded or not. */
+  wipe: (ws: string, deleteData: boolean): void => chrome.send('wipe', [ws, deleteData]),
+  download: (guid: string, act: 'cancel' | 'open' | 'show' | 'keep' | 'discard'): void => chrome.send('download', [guid, act]),
   /** The tracker blocklist, and the "<wsId>|<host>" pairs where blocking is off; the engine cancels the rest. */
   setTrackers: (hosts: string[]): void => chrome.send('setTrackers', [hosts]),
   setAllow: (keys: string[]): void => chrome.send('setAllow', [keys]),

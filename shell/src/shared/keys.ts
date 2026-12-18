@@ -1,7 +1,7 @@
 // The prefix-key map. One place: the help card, the palette and both key handlers read it.
 import type { Command } from './ipc';
 
-export type UiAction = 'palette' | 'env' | 'rename' | 'pinRail' | 'address' | 'privacy' | 'menu' | 'uiScale' | 'tabs' | 'tidy';
+export type UiAction = 'palette' | 'env' | 'rename' | 'pinRail' | 'address' | 'privacy' | 'menu' | 'uiScale' | 'tabs' | 'tidy' | 'find' | 'findNext' | 'findPrev' | 'downloads';
 export type LeaderAction = { kind: 'cmd'; cmd: Command; focusPage?: boolean } | { kind: 'ui'; ui: UiAction };
 
 export interface KeyDoc { keys: string; label: string; cmdLabel: string; }
@@ -32,11 +32,14 @@ export const KEY_GROUPS: ReadonlyArray<{ title: string; keys: ReadonlyArray<KeyD
     { keys: ':', label: 'command palette', cmdLabel: '' },
     { keys: 'o', label: 'address / search', cmdLabel: 'Address bar' },
     { keys: 'f', label: 'follow link', cmdLabel: 'Follow a link' },
+    { keys: '/', label: 'find in page (⌘F)', cmdLabel: 'Find in page' },
     { keys: '[ ]', label: 'back / forward', cmdLabel: '' },
     { keys: '+ - 0', label: 'zoom page', cmdLabel: '' },
     { keys: 'z', label: 'interface size', cmdLabel: 'Cycle interface size' },
     { keys: 'r', label: 'reload', cmdLabel: 'Reload' },
     { keys: 's', label: 'save page as text', cmdLabel: 'Save page as text' },
+    { keys: 'y', label: 'print / save as PDF (⌘P)', cmdLabel: 'Print or save as PDF' },
+    { keys: 'w', label: 'downloads', cmdLabel: 'Downloads' },
     { keys: 'p', label: 'privacy', cmdLabel: 'Privacy panel' },
     { keys: 'b', label: 'pin sidebar', cmdLabel: 'Pin or unpin sidebar' }
   ] }
@@ -79,7 +82,21 @@ export function leaderAction(key: string): LeaderAction | null {
   if (key === 'r') return cmd({ type: 'reload' }, true);
   if (key === 'p') return ui('privacy');
   if (key === 'f') return cmd({ type: 'hints' }, true);
+  if (key === '/') return ui('find');
+  if (key === 'y') return cmd({ type: 'print' });
+  if (key === 'w') return ui('downloads');
   return null;
 }
 
 export const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+
+/** Shortcuts that work without the prefix, wherever focus is; the engine swallows the same keys
+ *  inside a page (weft_ui.cc OnPageKey), so keep the two lists equal. */
+export function shortcutAction(k: { key: string; ctrl: boolean; meta: boolean; alt: boolean }): LeaderAction | null {
+  if (!k.meta || k.ctrl || k.alt) return null;
+  if (k.key === 'f') return { kind: 'ui', ui: 'find' };
+  if (k.key === 'g') return { kind: 'ui', ui: 'findNext' };
+  if (k.key === 'G') return { kind: 'ui', ui: 'findPrev' };
+  if (k.key === 'p') return { kind: 'cmd', cmd: { type: 'print' } };
+  return null;
+}

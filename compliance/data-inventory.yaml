@@ -30,7 +30,7 @@ data:
     leaves_device: false
 
   - id: workspace-environment
-    description: Per-workspace environment — network route, VPN region, proxy host:port, locale, timezone, fingerprint mode, extension toggles, disposable flag
+    description: Per-workspace environment — network route, VPN region, proxy host:port, locale, timezone, extension toggles, disposable flag
     classification: confidential
     custodian: user
     purpose: Apply the same route/identity to every page in the workspace; portable via git
@@ -93,7 +93,7 @@ third_party_flows:
     lawful_basis: Legitimate interest (serving the page asked for)
     opt_out: n/a
   - recipient: Google (Chrome Web Store)
-    purpose: Install an extension the user asked for (not rebuilt in the fork yet)
+    purpose: Install an extension the user asked for, from the store opened in a tab
     data: The extension id, plus the request itself (IP, User-Agent)
     retention: Google's
     lawful_basis: User request

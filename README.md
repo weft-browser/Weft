@@ -36,7 +36,7 @@ Want to help? [`CONTRIBUTING.md`](./CONTRIBUTING.md). Found a security problem?
 - **Workspace = Chromium profile.** Cookies, cache, logins and extensions exist only in
   that workspace. Disposable workspaces use an off-the-record profile and are wiped on close.
 - **Environment per workspace**, stored as `<slug>.env.toml`: network route (direct / VPN region /
-  proxy / Tor), locale, timezone, fingerprint mode, extensions, disposable flag, start and pinned
+  proxy / Tor), locale, timezone, extensions, disposable flag, start and pinned
   tabs, groups. Keep it in git to rebuild a setup elsewhere.
 - **Prefix key** (`` ` `` or Ctrl+Space) then a letter — workspaces `1–9 j k n d v e X`, tabs
   `h l t x u a c P g G m`, page `: o f [ ] + - 0 z r s p b`.
