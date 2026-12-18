@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 347507bc6c..2829a66fe4 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -839,7 +839,16 @@ class DownloadWatcher : public download::AllDownloadItemNotifier::Observer {
+         ws_id_(ws_id),
+         page_id_(page_id),
+         profile_(profile),
+-        notifier_(profile->GetDownloadManager(), this) {}
++        notifier_(profile->GetDownloadManager(), this) {
++    // Chromium makes every off-the-record profile ask where to save (the
++    // download manager, created just above, sets this). The question is a
++    // dialog on a browser window; a page here has none, so the download would
++    // be cancelled. A private tab or a disposable workspace saves to the
++    // Downloads folder like any other.
++    if (profile->IsOffTheRecord()) {
++      profile->GetPrefs()->SetBoolean(prefs::kPromptForDownload, false);
++    }
++  }
+ 
+   void OnDownloadCreated(content::DownloadManager* manager,
+                          download::DownloadItem* item) override {

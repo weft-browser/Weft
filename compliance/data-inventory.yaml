@@ -58,8 +58,9 @@ data:
     leaves_device: false
 
   - id: downloads
-    category: Files the user downloads, and the record of them
     description: The file itself, where the user's Downloads folder is; its name, address and time in the profile's history, as Chromium keeps them. The list Weft shows is this run's only and is not written anywhere by Weft
+    classification: restricted
+    custodian: user
     purpose: Saving a file the user asked for
     collected: When a page offers a file and the user takes it
     storage:
