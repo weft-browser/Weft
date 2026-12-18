@@ -54,7 +54,20 @@ data:
       encrypted_at_rest: true
       mechanism: Chromium cookie encryption (Keychain-backed) + FileVault
     retention: Until cleared; disposable workspaces and private tabs use off-the-record profiles, in memory only
-    deletion: '"Clear site data in <workspace>" (per site), close a disposable workspace or a private tab (its in-memory profile). Not yet: closing an ordinary workspace leaves its profile folder on disk until it is removed by hand (issue #39)'
+    deletion: '"Clear site data in <workspace>" (per site), close a disposable workspace or a private tab (its in-memory profile), or close an ordinary workspace: its profile folder is deleted when the last workspace using that storage closes'
+    leaves_device: false
+
+  - id: downloads
+    category: Files the user downloads, and the record of them
+    description: The file itself, where the user's Downloads folder is; its name, address and time in the profile's history, as Chromium keeps them. The list Weft shows is this run's only and is not written anywhere by Weft
+    purpose: Saving a file the user asked for
+    collected: When a page offers a file and the user takes it
+    storage:
+      location: On device (the Downloads folder; the record in the workspace's profile)
+      encrypted_at_rest: true
+      mechanism: FileVault
+    retention: The file until the user deletes it. The record until the workspace closes; a private tab's or a disposable workspace's is in memory only
+    deletion: Delete the file in Finder; "Clear list" or "Remove from list" in Weft's downloads; closing the workspace deletes the record with its profile
     leaves_device: false
 
   - id: vpn-config

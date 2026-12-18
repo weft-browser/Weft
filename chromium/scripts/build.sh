@@ -23,6 +23,11 @@ xcrun metal --version >/dev/null 2>&1 \
   || { echo "error: the Metal Toolchain is not installed; run: xcodebuild -downloadComponent MetalToolchain && xcrun --kill-cache" >&2; exit 1; }
 
 cd "$ROOT/chromium/src"
+# A release is com.walnutlabs.weft; a dev build keeps an id of its own so both can be installed
+# on one Mac without sharing a Dock entry, keychain items or Launch Services state.
+B=chrome/app/theme/chromium/BRANDING
+ID="com.walnutlabs.weft"; [[ "$PROFILE" == release ]] || ID="$ID.chromium"
+grep -q "^MAC_BUNDLE_ID=$ID$" "$B" || sed -i '' "s|^MAC_BUNDLE_ID=.*|MAC_BUNDLE_ID=$ID|" "$B"
 mkdir -p "out/$PROFILE"
 cp "$ARGS" "out/$PROFILE/args.gn"
 gn gen "out/$PROFILE"

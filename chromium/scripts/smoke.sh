@@ -25,7 +25,7 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null || echo "<
 echo "== bundle"
 check CFBundleName          "$(plist CFBundleName)"          "Weft"
 check CFBundleDisplayName   "$(plist CFBundleDisplayName)"   "Weft"
-check CFBundleIdentifier    "$(plist CFBundleIdentifier)"    "com.walnutlabs.weft.chromium"
+check CFBundleIdentifier    "$(plist CFBundleIdentifier)"    "com.walnutlabs.weft$([[ "$PROFILE" == release ]] || echo .chromium)"
 check CFBundleIconFile      "$(plist CFBundleIconFile)"      "app.icns"
 check CFBundleIconName      "$(plist CFBundleIconName)"      "AppIcon"
 check CFBundleExecutable    "$(plist CFBundleExecutable)"    "Weft"

@@ -61,8 +61,22 @@ Lessons from 2026-12-17/18, so they are not relearned:
 - **Other software installs extensions into Chromium browsers** through external providers
   (an antivirus suite did, into every workspace). They are off in Weft (0011).
 
-Never built on either engine: downloads, find in page, bookmarks, passwords and passkeys,
-printing. Chromium has the machinery for each; Weft's shell has to surface it.
+Built on the fork only (2026-12-18), driven headless with `drive.mjs --serve`:
+
+| Behaviour | Fork |
+|---|---|
+| Find in page (`⌘F`, `` ` / ``; Enter / ⇧Enter, `⌘G`) | ✅ 0015: a bar with a count; the page highlights. Driven: 3 matches, forward, back, none |
+| Downloads | ✅ 0016, 0019: saved to the Downloads folder, listed with progress for this run (`` ` w ``); cancel, show in Finder, open, keep or discard a file Chromium holds back. Driven in a workspace, a private tab and a disposable workspace. Not yet: choosing the folder, a list that survives a restart |
+| Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Headless has no dialog: check it on a screen |
+| Closing a workspace deletes its storage | ✅ 0018: the profile is deleted from disk when its last workspace closes, including storage a workspace left behind when it joined another. Driven: folder gone, not back after a relaunch |
+
+Never built on either engine: bookmarks, passwords and passkeys. Chromium has the machinery for
+each; Weft's shell has to surface it.
+
+Lesson: **Chromium makes every off-the-record profile ask where to save a download**
+(`DownloadBubbleUIControllerDelegate` sets `prompt_for_download`), and the question is a dialog
+on a browser window. A Weft page has none, so the download was cancelled without a word. 0019
+turns the question off for private tabs and disposable workspaces.
 
 ## Status
 
@@ -197,7 +211,7 @@ printing. Chromium has the machinery for each; Weft's shell has to surface it.
   workspaces can sit on one profile. One storage has one environment (`ops.ts` `syncEnv`).
   Driven on a build (`drive.mjs --serve`): a joiner sees the host's cookie and locale, a third
   workspace does not, leaving returns the workspace to its own cookies, closing a member leaves
-  the group's pages alone. Gap: a closed workspace's profile folder stays on disk (#39).
+  the group's pages alone. A closed workspace's profile folder is deleted (0018).
 
 ## Next
 

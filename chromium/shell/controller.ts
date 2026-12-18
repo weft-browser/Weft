@@ -406,7 +406,8 @@ export class Controller {
     }
     // A private tab that closed while its download was still reporting stays unlisted.
     if (e.page && !this.findTab(e.page)) return;
-    const name = e.name || titleFor(e.url);
+    // The engine knows the file name once it has picked where to save; until then, the URL's last part.
+    const name = e.name || decodeURIComponent(e.url.split(/[?#]/)[0]!.split('/').pop() || '') || titleFor(e.url);
     this.downloads = ops.upsertDownload(this.downloads, { id: e.guid, storage: e.ws, tab: e.page, name, url: e.url, path: e.path, received: e.received, total: e.total, phase: e.phase });
     if (!before) this.toast('Downloading ' + name + ' · ` w shows downloads');
     else if (before.phase !== e.phase) {
