@@ -32,6 +32,8 @@ export class FakeEngine {
       case 'writeFile': this.store.setItem(PREFIX + String(args[0]), String(args[1])); return;
       case 'removeFile': this.store.removeItem(PREFIX + String(args[0])); return;
       case 'clearSite': return this.reply(args[0], {});
+      case 'listActions': return this.reply(args[0], { actions: [] });
+      case 'runAction': return this.reply(args[0], { popup: '' });
       case 'createPage': {
         const [rid, id, url] = args as [string, string, string];
         this.pages.set(id, { history: [{ url, title: titleOf(url) }], pos: 0 });

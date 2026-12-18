@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 9b21fdd2a7..11ebe50658 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -34,6 +34,8 @@
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
++#include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/apps/platform_apps/platform_app_launch.h"
+@@ -820,6 +822,11 @@ struct WeftUI::Workspace {
+   // Unpacked extensions by folder name: the extension id once loaded.
+   std::map<std::string, std::string> ext_ids;
+   std::set<std::string> ext_loading;
++  // Chromium unloads a profile once nothing it knows of uses it, and what it
++  // knows of is browser windows. A workspace has none: without this its
++  // profile is destroyed under its pages the first time some stock window of
++  // that profile opens and closes (an extension's, absorbed by Weft).
++  std::unique_ptr<ScopedProfileKeepAlive> keep_alive;
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   std::unique_ptr<WorkspaceExtensions> ext_observer;
+ #endif
+@@ -1157,6 +1164,10 @@ void WeftUI::OnWorkspaceProfile(const std::string& ws_id, Profile* profile) {
+   Workspace& ws = *it->second;
+   ws.loading = false;
+   ws.profile = profile;
++  if (profile && !profile->IsOffTheRecord() && !ws.keep_alive) {
++    ws.keep_alive = std::make_unique<ScopedProfileKeepAlive>(
++        profile, ProfileKeepAliveOrigin::kAppWindow);
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   if (profile && !profile->IsOffTheRecord() && !ws.ext_observer) {
+     ws.ext_observer = std::make_unique<WorkspaceExtensions>(

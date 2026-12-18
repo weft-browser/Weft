@@ -57,6 +57,9 @@ export interface Workspace {
   color: string;
   icon: Icon | null;
   env: Env;
+  /** Whose cookies, logins, history and extensions this workspace uses: null is its own; otherwise a
+   *  key several workspaces hold, and they share all of it. See storageKey(). */
+  storage: string | null;
   tabs: Tab[];
   groups: Group[];
   active: number;
@@ -66,6 +69,9 @@ export interface ClosedTab {
   wsId: string;
   tab: Tab;
 }
+
+/** An extension's toolbar button in the current workspace. `icon` is a data: URL, or empty. */
+export interface ExtAction { id: string; name: string; title: string; popup: boolean; icon: string; }
 
 export interface BrowserState {
   workspaces: Workspace[];
@@ -89,6 +95,8 @@ export interface BrowserState {
   renameGroup: string | null;
   uiScale: number;
   dataDir: string;
+  /** Toolbar actions of the current workspace's extensions. Absent on engines that have none. */
+  extActions?: ExtAction[];
   /** Self-update, for the palette and the toast. Engine-neutral: the fork reports through the same shape. */
   update: UpdateState;
 }
@@ -165,7 +173,13 @@ export function newTab(url = '', title = '', extra: Partial<Tab> = {}): Tab {
 }
 
 export function newWorkspace(name: string, color: string, env: Env, extra: Partial<Workspace> = {}): Workspace {
-  return { id: uid('ws'), name, color, icon: null, env, tabs: [], groups: [], active: 0, ...extra };
+  return { id: uid('ws'), name, color, icon: null, env, storage: null, tabs: [], groups: [], active: 0, ...extra };
+}
+
+/** The name of the storage a workspace's pages live in (the engine makes one profile per key). A
+ *  disposable workspace is always alone: its storage is in memory and dies with it. */
+export function storageKey(w: Workspace): string {
+  return w.env.disposable || !w.storage ? w.id : w.storage;
 }
 
 export function hostOf(url: string): string {

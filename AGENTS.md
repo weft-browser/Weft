@@ -65,9 +65,15 @@ and where it was.
   model mutations live in `src/shared/ops.ts` as pure functions the controller calls; nothing
   engine-specific (content ids, profile paths) appears in the model or the protocol. New behaviour
   goes in the pure layer first, with tests, and the controller only wires it to the engine.
-- **A workspace is a Chromium profile.** Its own directory for an ordinary workspace, an
-  off-the-record profile for a disposable one. Nothing is shared across workspaces except the shell itself. Never
-  put two workspaces on one profile "for convenience". A **private tab** is a further
+- **A workspace's storage is a Chromium profile, its own unless the user shares it.** Its own
+  directory for an ordinary workspace, an off-the-record profile for a disposable one; by default
+  nothing is shared across workspaces except the shell itself. (2026-12-18.) The user may put
+  several workspaces on one storage: they then share cookies, logins, history and extensions, and,
+  because a profile has one route and one set of extensions, one environment (`ops.ts`,
+  `storageKey` in `model.ts`). Sharing is always the user's explicit choice in the environment
+  panel and never a default; code never puts two workspaces on one profile "for convenience".
+  Chromium's own profile menu and picker are removed: profiles are plumbing, the rail is the
+  interface. A **private tab** is a further
   off-the-record profile inside its workspace's environment, wiped when the tab closes and never
   written to disk.
 - **The environment file is the contract.** Every workspace serialises to a `<slug>.env.toml` that a

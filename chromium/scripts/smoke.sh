@@ -29,6 +29,8 @@ check CFBundleIdentifier    "$(plist CFBundleIdentifier)"    "com.walnutlabs.wef
 check CFBundleIconFile      "$(plist CFBundleIconFile)"      "app.icns"
 check CFBundleIconName      "$(plist CFBundleIconName)"      "AppIcon"
 check CFBundleExecutable    "$(plist CFBundleExecutable)"    "Weft"
+# Its own folder under Application Support: without this key Chromium shares "Chromium" with a stock install.
+check CrProductDirName      "$(plist CrProductDirName)"      "Weft"
 echo "      CFBundleShortVersionString = $(plist CFBundleShortVersionString)"
 
 echo "== icon"

@@ -7,8 +7,8 @@
 import type { Command, Event, HudState, WeftApi } from '../../shell/src/shared/ipc';
 import { MODIFIER_KEYS, leaderAction, type UiAction } from '../../shell/src/shared/keys';
 import {
-  DEFAULT_REGIONS, DISPOSABLE_COLOR, GROUP_COLORS, PALETTE, hostOf, mkEnv, newTab, newWorkspace, nextZoom, normHex, slug, titleFor, toNavigation,
-  type BrowserState, type ClosedTab, type Env, type Group, type Tab, type Workspace
+  DEFAULT_REGIONS, DISPOSABLE_COLOR, GROUP_COLORS, PALETTE, hostOf, mkEnv, newTab, newWorkspace, nextZoom, normHex, slug, storageKey, titleFor, toNavigation,
+  type BrowserState, type ClosedTab, type Env, type ExtAction, type Group, type Tab, type Workspace
 } from '../../shell/src/shared/model';
 import { cfgIcon, colorFromFile, envFromFile, parse as parseEnv, serialize } from '../../shell/src/shared/envfile';
 import { decodeSnapshot, encodeSnapshot } from '../../shell/src/shared/snapshot';
@@ -19,6 +19,8 @@ import { TRACKER_HOSTS } from '../../shell/src/shared/trackers';
 
 const NOT_YET = ' is not in the fork yet';
 const TOR = 'socks5://127.0.0.1:9050';
+/** The one extension popup open at a time is a page with this id; it is never a tab. */
+const POPUP_ID = 'weft-ext-popup';
 
 interface Page { embed: HTMLEmbedElement; ready: boolean; }
 
@@ -41,6 +43,9 @@ export class Controller {
   private envFiles = new Map<string, { file: string; text: string }>();
   /** The tab in front and since when, while the window is visible (triage time-in-front). */
   private front: { tabId: string; since: number } | null = null;
+  /** Extension toolbar actions per workspace id, as the engine last reported them. */
+  private actions = new Map<string, ExtAction[]>();
+  private popup: { host: HTMLDivElement; back: HTMLDivElement } | null = null;
   private listeners = new Set<(e: Event) => void>();
   private timers: { emit?: number; close?: number; toast?: number; save?: number } = {};
   private booted!: () => void;
@@ -95,6 +100,7 @@ export class Controller {
     engine.setTrackers([...TRACKER_HOSTS]);
     engine.setAllow(Object.keys(this.allow));
     this.ws.forEach((x) => this.sessionFor(x));
+    new Set(this.ws.map(storageKey)).forEach((k) => this.refreshActions(k));
     window.addEventListener('pagehide', () => this.flushSave());
     // Time in front counts while the window is visible. Not yet: window focus, sleep and lock (the
     // engine does not report them), sound, and typed text; triage.ts caps a stretch at 30 minutes.
@@ -143,7 +149,7 @@ export class Controller {
       warnings.push('VPN tunnels' + NOT_YET + ' — traffic goes direct');
     }
     if (env.disposable && Object.values(env.ext).some(Boolean)) warnings.push('Extensions stay off in disposable workspaces' + NOT_YET.replace(' is', ':') + ' they share one in-memory profile');
-    engine.setEnv(ws.id, env.disposable, { rules, locale: env.locale, tz: env.tz, ext: env.ext });
+    engine.setEnv(storageKey(ws), env.disposable, { rules, locale: env.locale, tz: env.tz, ext: env.ext });
     return warnings;
   }
 
@@ -152,6 +158,7 @@ export class Controller {
       workspaces: this.ws, activeWs: this.activeWs, closed: this.closed, leader: this.leader, pendingCloseWs: this.pendingClose,
       extensions: this.extensions, vpnRegions: DEFAULT_REGIONS, vpnConfigured: [], vpnStatus: {}, vpnEngine: false, vpnDir: '', allow: this.allow,
       renameGroup: this.renameGroup, uiScale: this.uiScale, dataDir: this.dataDir,
+      extActions: this.ws.length ? this.actions.get(storageKey(this.cur())) ?? [] : [],
       update: { phase: 'off', current: this.version, version: '', percent: 0, detail: '' }
     };
   }
@@ -224,6 +231,57 @@ export class Controller {
       mo.observe(document.documentElement, { childList: true, subtree: true });
     });
   }
+  // ── extensions ──────────────────────────────────────────────────────────
+
+  /** Extensions belong to a storage (model.ts storageKey), so the buttons are kept per key. */
+  private refreshActions(key: string): void {
+    void engine.listActions(key).then(({ actions }) => { this.actions.set(key, actions ?? []); if (this.ws.length && storageKey(this.cur()) === key) this.emit(); });
+  }
+
+  /** An extension's toolbar button: its popup in a box under the toolbar (a page of its own, in the
+   *  workspace's profile), or a click delivered to the extension when it has no popup. */
+  private runAction(extId: string): void {
+    const ws = this.cur();
+    const tab = this.tabOf(ws);
+    if (this.popup) { this.closePopup(); return; }
+    void engine.runAction(storageKey(ws), extId, tab ? tab.id : '').then(({ popup }) => { if (popup) this.openPopup(ws, popup); });
+  }
+
+  private openPopup(ws: Workspace, url: string): void {
+    this.closePopup();
+    const back = document.createElement('div');
+    back.style.cssText = 'position:fixed;inset:0;z-index:900;';
+    back.addEventListener('mousedown', () => this.closePopup());
+    const host = document.createElement('div');
+    host.className = 'ext-popup';
+    host.setAttribute('role', 'dialog');
+    host.setAttribute('aria-label', 'Extension popup');
+    host.style.cssText = 'position:fixed;top:52px;right:12px;width:400px;height:560px;z-index:901;border:1px solid #2a2f3a;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 16px 40px rgba(0,0,0,.55);';
+    const embed = document.createElement('embed');
+    embed.type = 'application/x-chromium-surface-embed';
+    embed.style.cssText = 'width:100%;height:100%;border:0;';
+    host.appendChild(embed);
+    document.body.append(back, host);
+    this.popup = { host, back };
+    const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') { window.removeEventListener('keydown', onKey, true); this.closePopup(); } };
+    window.addEventListener('keydown', onKey, true);
+    void engine.createPage(POPUP_ID, url, storageKey(ws), 'persist').then(({ contentId }) => {
+      if (!contentId || this.popup?.host !== host) { engine.page(POPUP_ID, 'destroy'); return; }
+      embed.dataset['contentId'] = contentId;
+      embed.focus();
+      engine.page(POPUP_ID, 'focus');
+    });
+  }
+
+  private closePopup(): void {
+    if (!this.popup) return;
+    this.popup.host.remove();
+    this.popup.back.remove();
+    this.popup = null;
+    engine.page(POPUP_ID, 'destroy');
+    this.focusPage();
+  }
+
   private focusShell(): void { document.querySelector<HTMLElement>('.shell')?.focus(); }
 
   // ── pages ───────────────────────────────────────────────────────────────
@@ -240,7 +298,7 @@ export class Controller {
     page = { embed, ready: false };
     this.pages.set(tab.id, page);
     const mode: PageMode = ws.env.disposable ? 'disposable' : tab.private ? 'private' : 'persist';
-    void engine.createPage(tab.id, tab.url, ws.id, mode).then(async ({ contentId, error }) => {
+    void engine.createPage(tab.id, tab.url, storageKey(ws), mode).then(async ({ contentId, error }) => {
       if (this.pages.get(tab.id) !== page) return;
       if (!contentId) { this.pages.delete(tab.id); this.toast(error ?? 'The page could not be created'); return; }
       const area = await this.whenPageArea();
@@ -289,6 +347,15 @@ export class Controller {
 
   private onPage(e: PageEvent): void {
     if (e.type === 'warn') { this.toast(e.text); return; }
+    if (e.type === 'extChanged') { this.refreshActions(e.ws); return; }
+    if (e.type === 'openUrl') {
+      // Chromium wanted a window of its own for this. Weft has one kind of window: it becomes a tab.
+      // `e.ws` names a storage: the current workspace when it is on it, else the first that is.
+      const i = storageKey(this.cur()) === e.ws ? this.activeWs : this.ws.findIndex((w) => storageKey(w) === e.ws);
+      this.closePopup();
+      this.openLink(e.url, { ws: i >= 0 ? i : this.activeWs, activate: true });
+      return;
+    }
     const f = this.find(e.id);
     if (!f) return;
     const { ws, tab, wi } = f;
@@ -367,7 +434,10 @@ export class Controller {
       case 'setWsColor': if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(cmd.hex)) { ws.color = normHex(cmd.hex); this.emit(); } break;
       case 'setWsIcon': ws.icon = cmd.icon; this.emit(); break;
       case 'updateEnv': { const w = cmd.ws === undefined ? ws : this.ws[cmd.ws]; if (w) this.updateEnv(w, { ...w.env, ...cmd.patch }); break; }
+      case 'extAction': this.runAction(cmd.id); break;
       case 'toggleExt': this.updateEnv(ws, { ...ws.env, ext: { ...ws.env.ext, [cmd.name]: !ws.env.ext[cmd.name] } }); break;
+      case 'shareStorage': { const host = this.ws.find((x) => x.id === cmd.with); if (host) this.setStorage(ws, host); break; }
+      case 'ownStorage': this.setStorage(ws, null); break;
       case 'applyCfg': this.applyCfg(cmd.text); break;
       case 'newWsFromCfg': this.newWsFromCfg(cmd.text); break;
       case 'selectTab': this.selectTab(cmd.ws ?? this.activeWs, cmd.j); break;
@@ -413,7 +483,7 @@ export class Controller {
         const t = this.tabOf(ws);
         if (!t || !t.url) break;
         const host = hostOf(t.url);
-        void engine.clearSite(ws.id, host).then(() => {
+        void engine.clearSite(storageKey(ws), host).then(() => {
           this.toast('Cleared cookies and cache for ' + host + ' in ' + ws.name);
           if (this.pages.has(t.id)) engine.page(t.id, 'reload');
         });
@@ -437,10 +507,12 @@ export class Controller {
 
   private selectWs(i: number): void {
     if (i < 0 || i >= this.ws.length) return;
+    this.closePopup();
     this.activeWs = i;
     this.pendingClose = null;
     this.showTab();
     this.emit();
+    this.refreshActions(storageKey(this.cur()));
   }
 
   private selectTab(wi: number, j: number): void {
@@ -494,7 +566,8 @@ export class Controller {
     const w = this.ws[i];
     if (!w || this.ws.length <= 1) return;
     w.tabs.forEach((t) => this.destroyTab(t));
-    engine.wipe(w.id);
+    // The engine forgets a storage, and closes its pages, only when its last workspace goes.
+    if (!ops.sharers(this.ws, w).length) engine.wipe(storageKey(w));
     this.activeWs = ops.removeWorkspace(this.ws, i, this.activeWs) ?? this.activeWs;
     this.closed = this.closed.filter((c) => c.wsId !== w.id);
     this.pendingClose = null;
@@ -505,14 +578,34 @@ export class Controller {
 
   /** Applied to the workspace's profile and pages: route, locale, timezone; extensions not yet, and the toast says so. */
   private updateEnv(ws: Workspace, env: Env): void {
-    const was = ws.env;
+    const warnings: string[] = [];
+    // Disposable storage is in memory and belongs to one workspace; a shared one is neither.
+    if (env.disposable && !ws.env.disposable && ops.sharers(this.ws, ws).length) {
+      env = { ...env, disposable: false };
+      warnings.push(ws.name + ' shares its storage, so it cannot be disposable. Give it its own storage first');
+    }
     ws.env = env;
-    const warnings = this.sessionFor(ws);
-    // Honest about the state of extensions in the fork: loaded into the workspace's profile,
-    // switched on and off there, but their content scripts do not reach pages yet (plan.md).
-    if (!env.disposable && Object.keys(env.ext).some((k) => env.ext[k] !== was.ext[k])) warnings.push('Extension switched in this workspace; its content scripts do not reach pages yet in the fork');
+    ops.syncEnv(this.ws, ws);
+    warnings.push(...this.sessionFor(ws));
     if (warnings.length) this.toast(warnings[0]!);
     this.emit();
+  }
+
+  /** Move a workspace onto `host`'s storage, or (null) onto storage of its own. Its pages belong to
+   *  the storage they were made in, so they are made again in the new one: open tabs reload. */
+  private setStorage(ws: Workspace, host: Workspace | null): void {
+    const old = storageKey(ws);
+    const error = host ? ops.shareStorage(ws, host) : (ops.ownStorage(this.ws, ws), null);
+    if (error) { this.toast(error); return; }
+    if (storageKey(ws) === old) return;
+    this.closePopup();
+    ws.tabs.forEach((t) => this.destroyTab(t));
+    if (!this.ws.some((x) => storageKey(x) === old)) engine.wipe(old);
+    const warnings = this.sessionFor(ws);
+    this.refreshActions(storageKey(ws));
+    this.showTab();
+    this.emit();
+    this.toast(warnings[0] ?? (host ? ws.name + ' now shares storage with ' + host.name + '. Its tabs were reloaded' : ws.name + ' is on its own storage. Its tabs were reloaded'));
   }
 
   private applyCfg(text: string): void {

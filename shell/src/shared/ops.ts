@@ -1,7 +1,7 @@
 // Mutations of the browser model that owe nothing to the engine: how tabs are placed, removed,
 // remembered and reopened, how groups form. The controller calls these and then does
 // the engine work (pages, profiles).
-import { GROUP_COLORS, newTab, navOrder, type ClosedTab, type Group, type Tab, type Workspace } from './model';
+import { GROUP_COLORS, newTab, navOrder, storageKey, uid, type ClosedTab, type Env, type Group, type Tab, type Workspace } from './model';
 
 export const CLOSED_LIMIT = 20;
 
@@ -97,4 +97,39 @@ export function removeWorkspace(workspaces: Workspace[], i: number, activeWs: nu
   if (i < a) a -= 1;
   if (a >= workspaces.length) a = workspaces.length - 1;
   return a;
+}
+
+// ── shared storage ──────────────────────────────────────────────────────────
+// Workspaces on one storage key share one engine profile, and a profile has one route, one set of
+// extensions and one cookie jar. So they also share one environment: nothing is shown as
+// per-workspace that the engine applies per profile.
+
+/** The other workspaces on the same storage as `w`. */
+export function sharers(workspaces: Workspace[], w: Workspace): Workspace[] {
+  const key = storageKey(w);
+  return workspaces.filter((x) => x !== w && storageKey(x) === key);
+}
+
+const copyEnv = (e: Env): Env => ({ ...e, ext: { ...e.ext } });
+
+/** Put `w` on `host`'s storage; it takes the group's environment. Returns why not, or null when done. */
+export function shareStorage(w: Workspace, host: Workspace): string | null {
+  if (w === host) return 'A workspace already uses its own storage';
+  if (w.env.disposable || host.env.disposable) return 'A disposable workspace cannot share storage';
+  const key = storageKey(host);
+  w.storage = key === w.id ? null : key;
+  w.env = copyEnv(host.env);
+  return null;
+}
+
+/** Give `w` storage nobody else uses: the one it had before it joined a group, or a new empty one
+ *  when others are still on that. Its environment stays as it is. */
+export function ownStorage(workspaces: Workspace[], w: Workspace): void {
+  const taken = workspaces.some((x) => x !== w && storageKey(x) === w.id);
+  w.storage = taken ? uid('st') : null;
+}
+
+/** After `w`'s environment changed: everyone on its storage gets the same one. */
+export function syncEnv(workspaces: Workspace[], w: Workspace): void {
+  for (const x of sharers(workspaces, w)) x.env = copyEnv(w.env);
 }

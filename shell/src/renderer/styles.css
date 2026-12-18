@@ -81,6 +81,8 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 /* ── toolbar ───────────────────────────────────────────────────────────── */
 .toolbar { position: relative; height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .toolbar .icon-btn { color: var(--text2); }
+.ext-btn img { border-radius: 4px; }
+.ext-letter { width: 18px; height: 18px; border-radius: 4px; background: var(--raised); color: var(--text); font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .addr { flex: 1; min-width: 0; height: 32px; margin-left: 6px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; border: 1px solid var(--line2); border-radius: 16px; background: var(--bg); }
 .addr.editing { border-color: var(--accent); }
 .addr input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--text3); font-family: var(--mono); font-size: 12.5px; outline: none; }

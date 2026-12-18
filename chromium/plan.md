@@ -29,17 +29,37 @@ Verify the ❓ rows on a build.
 | Tab triage: importance, Tidy, sort | ✅ shell + controller (time in front while the window is visible) | `src/main/browser.ts` |
 | Tab triage: sound and typed-text signals | ❌ the engine does not report them | `src/main/browser.ts`, `src/preload/tab.ts` |
 | Save page as text | ❌ needs the reader run in the page and a save dialog (`shell/src/shared/readable.ts` is ready) | `src/main/browser.ts` (`savePage`), `src/preload/tab.ts` |
-| Extensions: load per workspace | ⚠️ loads; **page scripts do not run** (0008) | `src/main/sessions.ts` |
-| Extensions: toolbar popups | ❌ never existed; the reason for the fork | — |
-| Chrome Web Store install by link or id | ❌ (`shell/src/shared/crx.ts` is ready) | `src/main/webstore.ts` |
+| Extensions: per workspace, page scripts run, tabs they open land in Weft | ✅ 0008, 0011 (driven: on in one workspace, absent in the other) | `src/main/sessions.ts` |
+| Extensions: toolbar buttons and popups | ⚠️ 0011: a button per action, the popup as a page under the toolbar (fixed 400×560; Esc inside the popup does not close it, a click outside does). Not yet: badges, per-tab icons and titles, `tabs.query` seeing Weft's tabs | — |
+| Chrome Web Store install | ✅ natively: open the store in a tab of the workspace and add the extension; it installs into that workspace's profile only. The Environment panel's install-by-link field is not wired | `src/main/webstore.ts` |
 | VPN: one WireGuard tunnel per region, fail closed | ❌ (`shell/src/shared/wg.ts` is ready) | `src/main/tunnels.ts`, `test/tunnels.test.ts`, `test/fixtures/fake-wireproxy.mjs` |
 | Link hints (` f), ⌥-click for a private tab | ❌ | `src/preload/tab.ts` |
 | Right-click menu inside a page | ❌ | `src/main/browser.ts` (`pageMenu`) |
-| The window: title bar, traffic lights, fullscreen | ❌ `--app=chrome://weft` only | `src/main/browser.ts` (`createWindow`) |
+| The window | ⚠️ 0010: a plain launch opens Weft's shell as the only window, and 0011 turns any stock window Chromium still creates into Weft tabs. Not yet: the title bar blended into the shell (traffic lights in the rail), fullscreen | `src/main/browser.ts` (`createWindow`) |
 | App menu | ❌ | `src/main/menu.ts` |
 | Self-update | ❌ Sparkle planned | `src/main/updater.ts`, `test/updater.test.ts` |
 | Release: drive, sign, notarize, publish, rollback guard | ❌ | `scripts/package-ci.sh`, `scripts/publish.sh`, `scripts/feed.mjs`, `.github/workflows/release.yml` |
 | Headless driver | ✅ `scripts/drive.mjs` (different commands) | `scripts/drive.mjs`, `scripts/smoke.drive` |
+
+Lessons from 2026-12-17/18, so they are not relearned:
+
+- **Headless hides windowing bugs.** `--app=chrome://weft` only ever worked headless: Chromium's
+  `--app` allow-list rejects `chrome://` pages in a windowed launch and silently opens the stock
+  browser. Every windowing change is checked with a windowed launch (a temporary profile and a
+  debugging port), not with `drive.mjs` alone.
+- **Test the second launch, not only the first.** A workspace is a profile, so from the second
+  launch on Chromium showed its "who's using this?" picker, and picking a profile opened the stock
+  browser. 0012 turns the picker off and always runs the shell in the first profile.
+- **Chromium unloads a profile that has no browser window.** A workspace's profile has none, so
+  the first stock window of that profile to open and close (an extension's, absorbed by Weft) had
+  Chromium destroy the profile under Weft's pages: a crash. 0013 holds a `ScopedProfileKeepAlive`
+  per workspace.
+- **"Content scripts do not run" was a disabled extension.** Chromium keeps an unpacked extension
+  disabled (`DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION`) unless the profile is in developer mode.
+  Read the profile's `Secure Preferences` before suspecting the page.
+- **An Xcode update on the build Mac drops the Metal Toolchain** and forces a full rebuild (2 h+).
+- **Other software installs extensions into Chromium browsers** through external providers
+  (an antivirus suite did, into every workspace). They are off in Weft (0011).
 
 Never built on either engine: downloads, find in page, bookmarks, passwords and passkeys,
 printing. Chromium has the machinery for each; Weft's shell has to surface it.
@@ -169,6 +189,15 @@ printing. Chromium has the machinery for each; Weft's shell has to surface it.
   Phase 2b needs; evaluate it before building a views-side host by hand (see Next 3).
 - ✅ `scripts/smoke.sh`: checks a built app with no screen (bundle keys, icon hashes, headless
   `chrome://version` and `chrome://weft`, screenshot). Not yet run against a build.
+- ✅ **0014: no Profiles menu** (2026-12-18). `initProfileMenu` drops the menu-bar item unless
+  `--weft-stock-ui`; the Dock menu's profile entries go with it (same controller). Not checked on
+  a screen by an agent: the menu bar is out of reach of the headless driver.
+- ✅ **Shared storage** (2026-12-18), no engine change: the controller hands the engine a
+  *storage key* (`storageKey`, `model.ts`) wherever it handed a workspace id, so several
+  workspaces can sit on one profile. One storage has one environment (`ops.ts` `syncEnv`).
+  Driven on a build (`drive.mjs --serve`): a joiner sees the host's cookie and locale, a third
+  workspace does not, leaving returns the workspace to its own cookies, closing a member leaves
+  the group's pages alone. Gap: a closed workspace's profile folder stays on disk (#39).
 
 ## Next
 

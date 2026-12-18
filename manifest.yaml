@@ -49,7 +49,7 @@ storage:
     files: <userData>/workspaces/<slug>.env.toml
     note: one per workspace; what the user keeps in git
   profiles:
-    persistent: <user data dir>/Weft-<wsId>  # one Chromium profile per workspace
+    persistent: <user data dir>/Weft-<storage key>  # one Chromium profile per storage: a workspace's own (key = its id) unless the user shares one
     disposable: off-the-record             # in memory; wiped when the workspace closes
   extensions:
     dir: <userData>/extensions/<name>      # unpacked Chrome extensions, per-workspace toggle

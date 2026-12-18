@@ -61,6 +61,11 @@ export const Toolbar = forwardRef<HTMLInputElement, Props>(function Toolbar(p, r
           <Glyph d={G.globe} size={12} stroke={2.2} />{chip}
         </button>
       </div>
+      {(p.state.extActions ?? []).map((a) => (
+        <button key={a.id} type="button" className="icon-btn ext-btn" onClick={() => send({ type: 'extAction', id: a.id })} aria-label={a.title || a.name} aria-haspopup={a.popup ? 'dialog' : undefined} title={a.title || a.name}>
+          {a.icon ? <img src={a.icon} alt="" width={18} height={18} /> : <span aria-hidden="true" className="ext-letter">{(a.name.charAt(0) || '?').toUpperCase()}</span>}
+        </button>
+      ))}
       {tab?.loading && <div aria-hidden="true" className="loadbar" style={{ background: ws.color }} />}
     </div>
   );
