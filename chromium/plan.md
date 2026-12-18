@@ -67,7 +67,7 @@ Built on the fork only (2026-12-18), driven headless with `drive.mjs --serve`:
 |---|---|
 | Find in page (`⌘F`, `` ` / ``; Enter / ⇧Enter, `⌘G`) | ✅ 0015: a bar with a count; the page highlights. Driven: 3 matches, forward, back, none |
 | Downloads | ✅ 0016, 0019: saved to the Downloads folder, listed with progress for this run (`` ` w ``); cancel, show in Finder, open, keep or discard a file Chromium holds back. Driven in a workspace, a private tab and a disposable workspace. Not yet: choosing the folder, a list that survives a restart |
-| Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Headless has no dialog: check it on a screen |
+| Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Windowed run 2026-12-18: the print panel opens (seen on the process's stack, not by eye); printing a page to paper or PDF through it has not been done |
 | Closing a workspace deletes its storage | ✅ 0018: the profile is deleted from disk when its last workspace closes, including storage a workspace left behind when it joined another. Driven: folder gone, not back after a relaunch |
 
 Lesson: **a dev build kills an extension for an API reply that breaks the schema.** 0011 answered
