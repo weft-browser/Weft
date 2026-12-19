@@ -69,6 +69,7 @@ Built on the fork only (2026-12-18), driven headless with `drive.mjs --serve`:
 | Downloads | ✅ 0016, 0019: saved to the Downloads folder, listed with progress for this run (`` ` w ``); cancel, show in Finder, open, keep or discard a file Chromium holds back. Driven in a workspace, a private tab and a disposable workspace. Not yet: choosing the folder, a list that survives a restart |
 | Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Windowed run 2026-12-18: the print panel opens (seen on the process's stack, not by eye); printing a page to paper or PDF through it has not been done |
 | Closing a workspace deletes its storage | ✅ 0018: the profile is deleted from disk when its last workspace closes, including storage a workspace left behind when it joined another. Driven: folder gone, not back after a relaunch |
+| A page's own dialogs: the security key prompt (WebAuthn) | ⚠️ 0021 (#43): shown over the shell, hidden while another tab is current, closed with its tab. Windowed run 2026-12-19: the prompt's window appears, leaves and returns (counted, not seen by eye). Not done: a real key touched to finish a sign-in. Touch ID and passkeys stay unavailable in a dev build (they need the release signing's keychain group) |
 
 Lesson: **a dev build kills an extension for an API reply that breaks the schema.** 0011 answered
 `tabs.create` with nothing; with DCHECKs on, the reply validator ends the extension's process, and
@@ -76,6 +77,14 @@ every page of the extension shows the crashed-tab face (1Password's welcome page
 was in the renderer's minidump under `<user data dir>/Crashpad/pending` (`strings` finds the
 FATAL line). 0020 returns a tab object with no id. Driven with an extension that opens its own
 page.
+
+Lesson: **a page with no dialog manager loses its dialogs without a word.** Chromium shows a tab's
+own dialogs (the WebAuthn security key prompt among them) through a
+`WebContentsModalDialogManager`, which its tabs get from `TabFeatures`. A Weft page had none, so
+the prompt was dropped and the sign-in waited for a key touch nobody was asked for (1Password with
+a YubiKey). 0021 gives each page a manager whose host is the shell's view. The same family as the
+download prompt (0019) and print preview (0017): anything Chromium parents on a browser window
+needs a stand-in here.
 
 Never built on either engine: bookmarks, passwords and passkeys. Chromium has the machinery for
 each; Weft's shell has to surface it.

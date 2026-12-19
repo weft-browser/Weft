@@ -1,0 +1,152 @@
+diff --git a/chrome/browser/ui/webui/weft/BUILD.gn b/chrome/browser/ui/webui/weft/BUILD.gn
+index eef88daf07..0c2d8e6158 100644
+--- a/chrome/browser/ui/webui/weft/BUILD.gn
++++ b/chrome/browser/ui/webui/weft/BUILD.gn
+@@ -33,6 +33,7 @@ source_set("weft") {
+     "//chrome/common",
+     "//components/guest_contents/browser",
+     "//components/surface_embed/browser",
++    "//components/web_modal",
+     "//components/version_info",
+     "//content/public/common",
+     "//extensions/buildflags",
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 2829a66fe4..95b325b718 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -25,6 +25,7 @@
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/observer_list.h"
+ #include "base/no_destructor.h"
+ #include "base/scoped_observation.h"
+ #include "base/one_shot_event.h"
+@@ -68,6 +69,9 @@
+ #include "components/proxy_config/proxy_config_dictionary.h"
+ #include "components/proxy_config/proxy_config_pref_names.h"
+ #include "components/surface_embed/browser/surface_embed_handle.h"
++#include "components/web_modal/web_contents_modal_dialog_host.h"
++#include "components/web_modal/web_contents_modal_dialog_manager.h"
++#include "components/web_modal/web_contents_modal_dialog_manager_delegate.h"
+ #include "components/input/native_web_keyboard_event.h"
+ #include "components/version_info/version_info.h"
+ #include "content/public/browser/browsing_data_filter_builder.h"
+@@ -612,6 +616,50 @@ class WeftHandler : public content::WebUIMessageHandler {
+ 
+ namespace {
+ 
++// Where a page's own dialogs go (the security key prompt of WebAuthn, and
++// whatever else Chromium shows per tab): over the shell, which is the only
++// thing on screen. Nothing native holds a page, so without this a dialog has
++// no window to belong to and Chromium drops it; the request behind it then
++// waits for an answer nobody can give.
++class PageDialogHost : public web_modal::WebContentsModalDialogHost {
++ public:
++  explicit PageDialogHost(content::WebContents* shell)
++      : shell_(shell->GetWeakPtr()) {}
++  ~PageDialogHost() override {
++    observers_.Notify(&web_modal::ModalDialogHostObserver::OnHostDestroying);
++  }
++
++  // web_modal::WebContentsModalDialogHost:
++  gfx::NativeView GetHostView() const override {
++    return shell_ ? shell_->GetNativeView() : gfx::NativeView();
++  }
++  gfx::Point GetDialogPosition(const gfx::Size& size) override {
++    // Relative to the host view: centred, below the shell's top bar.
++    return gfx::Point((Area().width() - size.width()) / 2, kTop);
++  }
++  gfx::Size GetMaximumDialogSize() override {
++    gfx::Size area = Area();
++    area.Enlarge(0, -kTop);
++    area.SetToMax(gfx::Size());
++    return area;
++  }
++  void AddObserver(web_modal::ModalDialogHostObserver* observer) override {
++    observers_.AddObserver(observer);
++  }
++  void RemoveObserver(web_modal::ModalDialogHostObserver* observer) override {
++    observers_.RemoveObserver(observer);
++  }
++
++ private:
++  static constexpr int kTop = 56;
++  gfx::Size Area() const {
++    return shell_ ? shell_->GetContainerBounds().size() : gfx::Size();
++  }
++
++  base::WeakPtr<content::WebContents> shell_;
++  base::ObserverList<web_modal::ModalDialogHostObserver> observers_;
++};
++
+ // Watches one page for the shell: navigation state, title, favicon, loading,
+ // crashes, keys; stands in as its delegate for what a page asks of its
+ // browser (links that want a new tab, the hovered URL); and holds a DevTools
+@@ -619,11 +667,20 @@ namespace {
+ // Electron's wc.debugger. The decisions are the shell's: this only reports.
+ class PageObserver : public content::WebContentsObserver,
+                      public content::WebContentsDelegate,
++                     public web_modal::WebContentsModalDialogManagerDelegate,
+                      public content::DevToolsAgentHostClient {
+  public:
+   PageObserver(WeftUI* ui, const std::string& id, content::WebContents* page)
+-      : content::WebContentsObserver(page), ui_(ui), id_(id) {
++      : content::WebContentsObserver(page),
++        ui_(ui),
++        id_(id),
++        dialog_host_(ui->web_ui()->GetWebContents()) {
+     page->SetDelegate(this);
++    // What Chrome's tabs get from TabFeatures: without a dialog manager the
++    // page's dialogs are never shown.
++    web_modal::WebContentsModalDialogManager::CreateForWebContents(page);
++    web_modal::WebContentsModalDialogManager::FromWebContents(page)
++        ->SetDelegate(this);
+     agent_ = content::DevToolsAgentHost::GetOrCreateFor(page);
+     agent_->AttachClient(this);
+   }
+@@ -632,10 +689,35 @@ class PageObserver : public content::WebContentsObserver,
+       agent_->DetachClient(this);
+     }
+     if (web_contents()) {
++      // Dialogs close while the page they belong to is still whole, as
++      // Browser does before it lets go of a tab.
++      auto* dialogs = web_modal::WebContentsModalDialogManager::FromWebContents(
++          web_contents());
++      dialogs->CloseAllDialogs();
++      dialogs->SetDelegate(nullptr);
+       web_contents()->SetDelegate(nullptr);
+     }
+   }
+ 
++  // web_modal::WebContentsModalDialogManagerDelegate:
++  web_modal::WebContentsModalDialogHost* GetWebContentsModalDialogHost(
++      content::WebContents* page) override {
++    return &dialog_host_;
++  }
++  // A page the shell is not showing keeps its dialog until it is shown again.
++  bool IsWebContentsVisible(content::WebContents* page) override {
++    return page->GetVisibility() == content::Visibility::VISIBLE;
++  }
++  // The page takes no input while its dialog is up.
++  void SetWebContentsBlocked(content::WebContents* page,
++                             bool blocked) override {
++    if (blocked) {
++      blocked_.emplace(page->IgnoreInputEvents(std::nullopt));
++    } else {
++      blocked_.reset();
++    }
++  }
++
+   // Emulation.setTimezoneOverride / setLocaleOverride; an empty value clears.
+   void Emulate(const std::string& tz, const std::string& locale) {
+     Send("Emulation.setTimezoneOverride",
+@@ -818,6 +900,8 @@ class PageObserver : public content::WebContentsObserver,
+ 
+   const raw_ptr<WeftUI> ui_;
+   const std::string id_;
++  PageDialogHost dialog_host_;
++  std::optional<content::WebContents::ScopedIgnoreInputEvents> blocked_;
+   std::string favicon_;
+   scoped_refptr<content::DevToolsAgentHost> agent_;
+   int devtools_seq_ = 0;
