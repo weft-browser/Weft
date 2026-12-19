@@ -1,7 +1,7 @@
 // Mutations of the browser model that owe nothing to the engine: how tabs are placed, removed,
 // remembered and reopened, how groups form. The controller calls these and then does
 // the engine work (pages, profiles).
-import { GROUP_COLORS, newTab, navOrder, storageKey, uid, type ClosedTab, type Env, type Group, type Tab, type Workspace } from './model';
+import { DOWNLOADS_LIMIT, GROUP_COLORS, newTab, navOrder, storageKey, uid, type ClosedTab, type Download, type Env, type Group, type Tab, type Workspace } from './model';
 
 export const CLOSED_LIMIT = 20;
 
@@ -132,4 +132,20 @@ export function ownStorage(workspaces: Workspace[], w: Workspace): void {
 /** After `w`'s environment changed: everyone on its storage gets the same one. */
 export function syncEnv(workspaces: Workspace[], w: Workspace): void {
   for (const x of sharers(workspaces, w)) x.env = copyEnv(w.env);
+}
+
+/** The storages nobody uses once `gone` (already removed from `workspaces`) is closed: the one it
+ *  was on, and its own if it had left that behind when it joined someone else's. */
+export function freedStorage(workspaces: Workspace[], gone: Workspace): string[] {
+  const keys = gone.env.disposable ? [gone.id] : [...new Set([storageKey(gone), gone.id])];
+  return keys.filter((k) => !workspaces.some((w) => storageKey(w) === k));
+}
+
+/** A download's latest report: replaces the entry with its id, or joins the list. The list keeps
+ *  everything still running and the most recent finished ones. */
+export function upsertDownload(list: Download[], d: Download): Download[] {
+  const i = list.findIndex((x) => x.id === d.id);
+  const next = i < 0 ? list.concat([d]) : list.map((x, n) => (n === i ? d : x));
+  let extra = next.length - DOWNLOADS_LIMIT;
+  return extra <= 0 ? next : next.filter((x) => x.phase === 'progress' || x.phase === 'dangerous' || x.id === d.id || extra-- <= 0);
 }

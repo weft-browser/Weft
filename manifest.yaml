@@ -65,7 +65,7 @@ ci:
 distribution:
   status: no release of the fork yet; 0.1.2 (Electron, 2026-11-08) is the last published build
   channel: Developer ID + notarization   # not App Store (extensions + proxies, no sandbox)
-  bundle_id: com.walnutlabs.weft         # the fork's dev builds use com.walnutlabs.weft.chromium; settle before the first release
+  bundle_id: com.walnutlabs.weft         # a release build; dev builds are com.walnutlabs.weft.chromium (chromium/scripts/build.sh)
   signing: Walnut Labs LLC Developer ID (team DXJQ64BU3M); pipeline to be rebuilt for the fork
   updates: Sparkle planned (Chromium ships no updater); feed host https://updates.weftbrowser.com
   architectures: arm64 (Apple silicon) only; macOS 14+

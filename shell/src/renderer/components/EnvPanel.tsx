@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { serialize } from '../../shared/envfile';
 import { sharers } from '../../shared/ops';
-import { FPS, FP_HELP, FP_NAMES, ICONS, LOCALES, NETS, NET_NAMES, SWATCHES, TIMEZONES, isHex, normHex, slug, storageKey, type BrowserState, type Icon, type Tab, type Workspace } from '../../shared/model';
+import { ICONS, LOCALES, NETS, NET_NAMES, SWATCHES, TIMEZONES, isHex, normHex, slug, storageKey, type BrowserState, type Icon, type Tab, type Workspace } from '../../shared/model';
 import { send } from '../api';
 import { G, Glyph, IconView } from '../icons';
 
@@ -12,7 +12,6 @@ interface Props {
   tab: Tab | null;
   tabKind: 'settings' | 'config';
   cfgMsg: { ok: boolean; text: string } | null;
-  extMsg: { ok: boolean; text: string } | null;
   customIcons: string[];
   onCustomIcon: (src: string) => void;
   onTab: (t: 'settings' | 'config') => void;
@@ -41,7 +40,6 @@ export function EnvPanel(p: Props): JSX.Element {
   const fileName = slug(ws.name) + '.env.toml';
   const current = serialize(ws);
   useEffect(() => { if (!dirty) setDraft(current); }, [current, dirty]);
-  const [extRef, setExtRef] = useState('');
   useEffect(() => { setDirty(false); setDraft(serialize(ws)); setHex(null); setIconMsg(''); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ws.id]);
 
   const importIcon = (ev: React.ChangeEvent<HTMLInputElement>, apply: (icon: Icon) => void): void => {
@@ -165,11 +163,6 @@ export function EnvPanel(p: Props): JSX.Element {
                 <select id="envtz" className="field" value={env.tz} onChange={(e) => send({ type: 'updateEnv', patch: { tz: e.target.value } })} style={{ padding: '0 8px' }}>{TIMEZONES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
               </div>
             </div>
-            <span className="hint">Fingerprint</span>
-            <div role="group" aria-label="Fingerprint" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-              {FPS.map((f) => <button key={f} type="button" className={'seg' + (env.fp === f ? ' on' : '')} aria-pressed={env.fp === f} onClick={() => send({ type: 'updateEnv', patch: { fp: f } })}>{FP_NAMES[f]}</button>)}
-            </div>
-            <span className="hint">{FP_HELP[env.fp]}</span>
           </div>
 
           <div className="col" style={{ gap: 6 }}>
@@ -186,13 +179,7 @@ export function EnvPanel(p: Props): JSX.Element {
                 <button type="button" className={'switch' + (env.ext[n] ? ' on' : '')} onClick={() => send({ type: 'toggleExt', name: n })} aria-pressed={!!env.ext[n]} aria-label={n + ' in this workspace'}><span aria-hidden="true" /></button>
               </div>
             ))}
-            <form className="row" style={{ marginTop: 4 }} onSubmit={(e) => { e.preventDefault(); if (extRef.trim()) { send({ type: 'installExt', ref: extRef }); setExtRef(''); } }}>
-              <label htmlFor="extref" className="sr">Chrome Web Store link or extension id</label>
-              <input id="extref" type="text" className="field mono" style={{ flex: 1, minWidth: 0 }} value={extRef} spellCheck={false} autoComplete="off" placeholder="Chrome Web Store link or extension id" onChange={(e) => setExtRef(e.target.value)} />
-              <button type="submit" className="btn sm" disabled={!extRef.trim()}>Install</button>
-            </form>
-            {p.extMsg && <span role="status" className="hint" style={{ color: p.extMsg.ok ? 'var(--green)' : 'var(--red)' }}>{p.extMsg.text}</span>}
-            <span className="hint">Installs land in <span className="mono">extensions/</span> and can be switched per workspace. {shared.length ? 'Extensions here are shared with ' + sharedNames + '.' : 'Extensions belong to this workspace only.'} You can also install from the Chrome Web Store by opening it in a tab here.</span>
+            <span className="hint">Install from the Chrome Web Store by opening it in a tab here; unpacked extensions go in <span className="mono">extensions/</span>. {shared.length ? 'Extensions here are shared with ' + sharedNames + '.' : 'Extensions belong to this workspace only.'}</span>
           </div>
 
           {!env.disposable && (

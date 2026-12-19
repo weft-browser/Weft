@@ -1,0 +1,282 @@
+diff --git a/chrome/browser/ui/webui/weft/BUILD.gn b/chrome/browser/ui/webui/weft/BUILD.gn
+index 8df6726bc7..74497742ef 100644
+--- a/chrome/browser/ui/webui/weft/BUILD.gn
++++ b/chrome/browser/ui/webui/weft/BUILD.gn
+@@ -15,7 +15,10 @@ source_set("weft") {
+     "//chrome/browser:browser_process",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/profiles:profile_manager",
++    "//chrome/browser:primitives",
+     "//components/content_settings/core/browser:cookie_settings",
++    "//components/download/content/public",
++    "//components/download/public/common:public",
+     "//components/content_settings/core/common",
+     "//components/input",
+     "//components/language/core/browser",
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index a7e9c5ea58..3fe0119248 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -34,6 +34,7 @@
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/platform_util.h"
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+ #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -53,6 +54,8 @@
+ #include "chrome/grit/weft_resources_map.h"
+ #include "components/content_settings/core/browser/cookie_settings.h"
+ #include "components/content_settings/core/common/pref_names.h"
++#include "components/download/content/public/all_download_item_notifier.h"
++#include "components/download/public/common/download_item.h"
+ #include "components/language/core/browser/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/proxy_config/proxy_config_dictionary.h"
+@@ -64,6 +67,7 @@
+ #include "content/public/browser/browsing_data_remover.h"
+ #include "content/public/browser/devtools_agent_host.h"
+ #include "content/public/browser/devtools_agent_host_client.h"
++#include "content/public/browser/download_manager.h"
+ #include "content/public/browser/host_zoom_map.h"
+ #include "content/public/browser/keyboard_event_processing_result.h"
+ #include "content/public/browser/navigation_controller.h"
+@@ -244,6 +248,9 @@ class WeftHandler : public content::WebUIMessageHandler {
+     web_ui()->RegisterMessageCallback(
+         "runAction", base::BindRepeating(&WeftHandler::RunAction,
+                                          base::Unretained(this)));
++    web_ui()->RegisterMessageCallback(
++        "download", base::BindRepeating(&WeftHandler::Download,
++                                        base::Unretained(this)));
+   }
+ 
+   void Emit(const base::DictValue& event) {
+@@ -506,6 +513,16 @@ class WeftHandler : public content::WebUIMessageHandler {
+     CallJavascriptFunction("__weft.resolve", args[0], reply);
+   }
+ 
++  // [guid, action]
++  void Download(const base::ListValue& args) {
++    AllowJavascript();
++    const std::string* guid = Str(args, 0);
++    const std::string* action = Str(args, 1);
++    if (guid && action) {
++      controller_->DownloadAction(*guid, *action);
++    }
++  }
++
+   // [pageId, action, arg]
+   void Page(const base::ListValue& args) {
+     AllowJavascript();
+@@ -794,6 +811,115 @@ class PageObserver : public content::WebContentsObserver,
+ 
+ }  // namespace
+ 
++// Reports the downloads of one profile (a workspace's, or a private tab's own)
++// to the shell: each one that starts while Weft watches, and its progress.
++// What the profile's history brings back from earlier runs is not reported;
++// the shell's list is this run's.
++class DownloadWatcher : public download::AllDownloadItemNotifier::Observer {
++ public:
++  DownloadWatcher(WeftUI* ui,
++                  const std::string& ws_id,
++                  const std::string& page_id,
++                  Profile* profile)
++      : ui_(ui),
++        ws_id_(ws_id),
++        page_id_(page_id),
++        profile_(profile),
++        notifier_(profile->GetDownloadManager(), this) {}
++
++  void OnDownloadCreated(content::DownloadManager* manager,
++                         download::DownloadItem* item) override {
++    if (item->GetState() != download::DownloadItem::IN_PROGRESS) {
++      return;
++    }
++    known_.insert(item->GetGuid());
++    Report(item);
++  }
++  void OnDownloadUpdated(content::DownloadManager* manager,
++                         download::DownloadItem* item) override {
++    if (known_.count(item->GetGuid())) {
++      Report(item);
++    }
++  }
++  void OnDownloadRemoved(content::DownloadManager* manager,
++                         download::DownloadItem* item) override {
++    if (known_.erase(item->GetGuid())) {
++      base::DictValue e;
++      e.Set("type", "download");
++      e.Set("guid", item->GetGuid());
++      e.Set("phase", "removed");
++      ui_->Emit(std::move(e));
++    }
++  }
++
++  // Returns whether the download was this watcher's.
++  bool Act(const std::string& guid, const std::string& action) {
++    download::DownloadItem* item =
++        known_.count(guid) && notifier_.GetManager()
++            ? notifier_.GetManager()->GetDownloadByGuid(guid)
++            : nullptr;
++    if (!item) {
++      return false;
++    }
++    const bool done = item->GetState() == download::DownloadItem::COMPLETE;
++    if (action == "cancel") {
++      item->Cancel(/*user_cancel=*/true);
++    } else if (action == "keep") {
++      if (item->IsDangerous()) {
++        item->ValidateDangerousDownload();
++      }
++    } else if (action == "discard") {
++      item->Remove();
++    } else if (action == "open" && done) {
++      platform_util::OpenItem(profile_, item->GetTargetFilePath(),
++                              platform_util::OPEN_FILE,
++                              platform_util::OpenOperationCallback());
++    } else if (action == "show" && done) {
++      platform_util::ShowItemInFolder(profile_, item->GetTargetFilePath());
++    }
++    return true;
++  }
++
++ private:
++  void Report(download::DownloadItem* item) {
++    const char* phase = "progress";
++    switch (item->GetState()) {
++      case download::DownloadItem::COMPLETE:
++        phase = "done";
++        break;
++      case download::DownloadItem::CANCELLED:
++        phase = "cancelled";
++        break;
++      case download::DownloadItem::INTERRUPTED:
++        phase = "failed";
++        break;
++      default:
++        if (item->IsDangerous()) {
++          phase = "dangerous";
++        }
++    }
++    base::DictValue e;
++    e.Set("type", "download");
++    e.Set("guid", item->GetGuid());
++    e.Set("ws", ws_id_);
++    e.Set("page", page_id_);
++    e.Set("name", item->GetFileNameToReportUser().AsUTF8Unsafe());
++    e.Set("url", item->GetURL().spec());
++    e.Set("path", item->GetTargetFilePath().AsUTF8Unsafe());
++    e.Set("received", static_cast<double>(item->GetReceivedBytes()));
++    e.Set("total", static_cast<double>(std::max<int64_t>(0, item->GetTotalBytes())));
++    e.Set("phase", phase);
++    ui_->Emit(std::move(e));
++  }
++
++  const raw_ptr<WeftUI> ui_;
++  const std::string ws_id_;
++  const std::string page_id_;
++  const raw_ptr<Profile> profile_;
++  std::set<std::string> known_;
++  download::AllDownloadItemNotifier notifier_;
++};
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ // Tells the shell when a workspace's extensions change (installed from the
+ // Web Store, removed, switched), so its toolbar shows the right actions.
+@@ -840,6 +966,8 @@ struct WeftUI::Page {
+   // hangs off; destroyed with the page, and its storage with it.
+   raw_ptr<Profile> private_profile = nullptr;
+   raw_ptr<Profile> private_owner = nullptr;
++  // A private tab's downloads; a workspace's are its Workspace's.
++  std::unique_ptr<DownloadWatcher> downloads;
+ };
+ 
+ struct WeftUI::Workspace {
+@@ -856,6 +984,7 @@ struct WeftUI::Workspace {
+   // profile is destroyed under its pages the first time some stock window of
+   // that profile opens and closes (an extension's, absorbed by Weft).
+   std::unique_ptr<ScopedProfileKeepAlive> keep_alive;
++  std::unique_ptr<DownloadWatcher> downloads;
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   std::unique_ptr<WorkspaceExtensions> ext_observer;
+ #endif
+@@ -1015,6 +1144,7 @@ WeftUI::~WeftUI() {
+   }
+   Profile* base = BaseProfile();
+   for (auto& [id, ws] : workspaces_) {
++    ws->downloads.reset();
+     if (ws->disposable && ws->profile) {
+       base->DestroyOffTheRecordProfile(ws->profile);
+     }
+@@ -1197,6 +1327,10 @@ void WeftUI::OnWorkspaceProfile(const std::string& ws_id, Profile* profile) {
+     ws.keep_alive = std::make_unique<ScopedProfileKeepAlive>(
+         profile, ProfileKeepAliveOrigin::kAppWindow);
+   }
++  if (profile && !ws.downloads) {
++    ws.downloads =
++        std::make_unique<DownloadWatcher>(this, ws_id, std::string(), profile);
++  }
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   if (profile && !profile->IsOffTheRecord() && !ws.ext_observer) {
+     ws.ext_observer = std::make_unique<WorkspaceExtensions>(
+@@ -1431,6 +1565,7 @@ void WeftUI::WipeWorkspace(const std::string& ws_id) {
+     for (const std::string& id : ids) {
+       DestroyPage(id);
+     }
++    ws.downloads.reset();
+     if (ws.disposable) {
+       BaseProfile()->DestroyOffTheRecordProfile(ws.profile);
+     }
+@@ -1500,6 +1635,8 @@ content::WebContents* WeftUI::CreatePage(const std::string& id,
+   if (private_owner) {
+     page->private_profile = context;
+     page->private_owner = private_owner;
++    page->downloads =
++        std::make_unique<DownloadWatcher>(this, ws_id, id, context);
+   }
+   page->contents = content::WebContents::Create(params);
+   content::WebContents* contents = page->contents.get();
+@@ -1558,12 +1695,27 @@ void WeftUI::DestroyPage(const std::string& id) {
+   UnregisterPage(page->contents.get());
+   page->observer.reset();
+   page->contents.reset();
++  page->downloads.reset();
+   if (page->private_profile) {
+     // A private tab's storage lives only as long as the tab.
+     page->private_owner->DestroyOffTheRecordProfile(page->private_profile);
+   }
+ }
+ 
++void WeftUI::DownloadAction(const std::string& guid,
++                            const std::string& action) {
++  for (auto& [id, ws] : workspaces_) {
++    if (ws->downloads && ws->downloads->Act(guid, action)) {
++      return;
++    }
++  }
++  for (auto& [id, page] : pages_) {
++    if (page->downloads && page->downloads->Act(guid, action)) {
++      return;
++    }
++  }
++}
++
+ void WeftUI::Emit(base::DictValue event) {
+   if (handler_) {
+     handler_->Emit(event);
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.h b/chrome/browser/ui/webui/weft/weft_ui.h
+index 8e5224932d..1d39aa9d9b 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.h
++++ b/chrome/browser/ui/webui/weft/weft_ui.h
+@@ -129,6 +129,9 @@ class WeftUI : public content::WebUIController {
+   std::string RunAction(const std::string& ws_id,
+                         const std::string& ext_id,
+                         const std::string& page_id);
++  // Acts on a download the shell was told of, by its guid: "cancel", "keep"
++  // (a file held back as dangerous), "discard", "open", "show" (in Finder).
++  void DownloadAction(const std::string& guid, const std::string& action);
+   // The set of extensions of a workspace changed: the shell re-reads actions.
+   void OnExtensionsChanged(const std::string& ws_id);
+ 

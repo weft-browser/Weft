@@ -27,7 +27,7 @@ set_key PRODUCT_SHORTNAME "Weft"
 set_key PRODUCT_INSTALLER_FULLNAME "Weft Installer"
 set_key PRODUCT_INSTALLER_SHORTNAME "Weft Installer"
 set_key COPYRIGHT "Copyright @LASTCHANGE_YEAR@ Walnut Labs LLC. All rights reserved."
-set_key MAC_BUNDLE_ID "com.walnutlabs.weft.chromium"
+set_key MAC_BUNDLE_ID "com.walnutlabs.weft.chromium"   # build.sh sets com.walnutlabs.weft for a release
 set_key MAC_TEAM_ID "DXJQ64BU3M"
 cp "$ROOT/brand/app.icns" chrome/app/theme/chromium/mac/app.icns
 for s in 16 22 24 32 48 64 128 256; do

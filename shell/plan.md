@@ -28,4 +28,3 @@ Live thread for `shell/`. The backlog is GitHub Issues; the fork's thread is
 
 - Tab triage, later layers: an on-device model for grouping and summaries; a user-chosen
   endpoint, opt-in and declared in the data inventory first. Not before layer 1 proves useful.
-- `strict` fingerprint mode implies a fixed UA/screen/fonts profile; scope unclear.

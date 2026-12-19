@@ -42,7 +42,6 @@ function decodeEnv(v: unknown, extNames: string[]): Env {
     proxy: str(v.proxy, ''),
     locale: str(v.locale, 'en-US'),
     tz: str(v.tz, 'America/Los_Angeles'),
-    fp: (['standard', 'randomized', 'strict'] as const).find((f) => f === v.fp) ?? 'standard',
     disposable: bool(v.disposable, false),
     ext
   }, extNames);

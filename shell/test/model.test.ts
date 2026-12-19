@@ -71,7 +71,6 @@ describe('small helpers', () => {
     expect(seenAs(vpn, [])).toContain('your real IP');
     expect(seenAs(vpn, ['Zurich, CH'])).toContain('connections fail rather than leak');
     expect(seenAs(vpn, ['Zurich, CH'], up)).toContain('Zurich, CH exit');
-    expect(seenAs(mkEnv({ fp: 'strict' }, []), [])).toContain('not applied yet');
     expect(netLabel(mkEnv({ network: 'proxy' }, []), [])).toBe('Proxy · not set');
   });
 });

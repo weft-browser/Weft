@@ -54,10 +54,14 @@ start = ["https://a.example", "https://b.example"]
     expect(r.ok && r.data.name).toBe('Say "hi" \\ there');
   });
 
+  it('reads a file from when fingerprint modes existed, and no longer writes the key', () => {
+    for (const v of ['standard', 'randomized', 'strict', 'noisy']) expect(parse('name = "Old"\nfingerprint = "' + v + '"\nlocale = "it-IT"')).toMatchObject({ ok: true, data: { name: 'Old', locale: 'it-IT' } });
+    expect(serialize(newWorkspace('W', '#6aa9ff', mkEnv(null, [])))).not.toMatch(/fingerprint/);
+  });
+
   it.each([
     ['network = "wifi"', /network must be/],
     ['color = "blue"', /color must be a hex/],
-    ['fingerprint = "noisy"', /fingerprint must be/],
     ['icon = "dragon"', /icon must be/],
     ['network = "vpn"\nregion = "Moon"', /region must be one of/],
     ['disposable = "yes"', /disposable must be true or false/],

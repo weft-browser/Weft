@@ -21,7 +21,8 @@ export const G = {
   pin: 'M9 4h6l-1 6 4 4H6l4-4-1-6z M12 14v6',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13',
   eyeOff: 'M3 3l18 18 M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 4.5 10 6-.5.8-1.6 2.3-3.2 3.6 M6.5 6.6C4.4 8 2.9 10 2 12c1 1.5 5 6 10 6 1.6 0 3-.4 4.3-1 M9.9 9.9a3 3 0 0 0 4.2 4.2',
-  chevron: 'M6 9l6 6 6-6'
+  chevron: 'M6 9l6 6 6-6',
+  download: 'M12 4v11 M7 11l5 5 5-5 M5 20h14'
 };
 
 /** A workspace or tab icon: a letter, a stroke glyph from the library, or an imported image. */

@@ -27,8 +27,8 @@ const keepData = opt('data', '');
 const data = keepData ? path.resolve(keepData) : fs.mkdtempSync(path.join(os.tmpdir(), 'weft-drive-'));
 fs.mkdirSync(data, { recursive: true });
 
-// --serve: a local page that logs what each request carried (Accept-Language, Cookie) and sets a
-// cookie, so workspace isolation and environment headers can be checked offline. `{{port}}` in
+// --serve: a local page that logs what each request carried (Accept-Language, Cookie), sets a
+// cookie, offers a file to download (/file/<name>) and a page to search (/find), so workspace isolation and environment headers can be checked offline. `{{port}}` in
 // the URL and in --do steps becomes its port.
 let server = null;
 let port = 0;
@@ -37,11 +37,13 @@ if (argv.includes('--serve')) {
   server = http.createServer((req, res) => {
     console.log(`request ${req.url} accept-language=${req.headers['accept-language'] ?? '-'} cookie=${req.headers.cookie ?? '-'}`);
     if (req.url.startsWith('/set')) res.setHeader('Set-Cookie', 'seen=1; Path=/');
+    // /file/<name>: a download (64 KiB). /find: a page with the word "needle" three times.
+    if (req.url.startsWith('/file/')) { res.setHeader('Content-Type', 'application/octet-stream'); res.setHeader('Content-Disposition', 'attachment; filename="' + path.basename(req.url) + '"'); res.end(Buffer.alloc(65536, 7)); return; }
     res.setHeader('Content-Type', 'text/html');
     // The page reports what it sees (timezone, language) as a request, since the embedded page's DOM is out of reach.
     // /track embeds a request to a tracker host: blocked by Weft, the tab's counter goes up.
     const tracker = req.url.startsWith('/track') ? '<img src="https://www.google-analytics.com/collect?v=1"><img src="https://static.doubleclick.net/instream/ad_status.js">' : '';
-    res.end(`<title>Served ${req.url}</title><body style="background:#cfe">served ${req.url}${tracker}</body>
+    res.end(`<title>Served ${req.url}</title><body style="background:#cfe">served ${req.url}${tracker}${req.url.startsWith('/find') ? '<p>needle one</p><p>needle two</p><p>needle three</p>' : ''}</body>
 <script>document.addEventListener('keydown', (e) => fetch('/seen?key=' + encodeURIComponent(e.key))); if (!location.pathname.startsWith('/seen')) fetch('/seen?tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) + '&lang=' + encodeURIComponent(navigator.language) + '&from=' + encodeURIComponent(location.pathname));</script>`);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -58,7 +60,7 @@ const browser = await chromium.launchPersistentContext(data, {
   viewport: { width: 1440, height: 900 },
   // Playwright's defaults switch extensions off process-wide; Weft loads them per workspace.
   ignoreDefaultArgs: ['--disable-extensions', '--disable-component-extensions-with-background-pages'],
-  args: ['--allow-chrome-scheme-url', '--disable-features=MacAppCodeSignClone', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--enable-logging=stderr'],
+  args: ['--allow-chrome-scheme-url', '--disable-features=MacAppCodeSignClone', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--enable-logging=stderr', ...opt('args', '').split(' ').filter(Boolean)],   // --args "--v=1 ...": more switches for the app
   logger: { isEnabled: (name) => name === 'browser', log: (_n, _s, msg) => { const m = String(msg); if (!/ANGLESwapCGLLayer|CVDisplayLink|Keychain|Encryption is not|quarantine|Not implemented|waitpid|rendezvous|parent died|DelayBasedTimeSource|Identity Consistency|CacheStorage/.test(m)) stderr.push(m); } }
 });
 const page = browser.pages()[0] ?? await browser.newPage();

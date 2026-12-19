@@ -2,12 +2,14 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Event } from '../shared/ipc';
-import { MODIFIER_KEYS, type UiAction } from '../shared/keys';
+import { MODIFIER_KEYS, shortcutAction, type UiAction } from '../shared/keys';
 import { UI_SCALES, activeTab } from '../shared/model';
 import { latestState, send, useBrowserState } from './api';
 import { paletteItems } from './palette-items';
 import { ContextMenu, menuItems, type MenuTarget } from './components/ContextMenu';
+import { DownloadsPanel } from './components/DownloadsPanel';
 import { EnvPanel } from './components/EnvPanel';
+import { FindBar } from './components/FindBar';
 import { PageBackdrop } from './components/PageBackdrop';
 import { Palette } from './components/Palette';
 import { PrivacyPanel } from './components/PrivacyPanel';
@@ -41,8 +43,12 @@ export function App(): JSX.Element | null {
   const [tabsOpen, setTabsOpen] = useState(false);
   const [tabsScope, setTabsScope] = useState<Scope>('ws');
   const [shiftHeld, setShiftHeld] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [findResult, setFindResult] = useState<{ matches: number; active: number } | null>(null);
+  const [dlOpen, setDlOpen] = useState(false);
+  const [findTick, setFindTick] = useState(0);
   const [shot, setShot] = useState<string | null>(null);
-  const [extMsg, setExtMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const shotWanted = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -56,7 +62,7 @@ export function App(): JSX.Element | null {
   const onEvent = useCallback((e: Event) => {
     if (e.type === 'ui') ui.current(e.action);
     else if (e.type === 'cfg') { setCfgMsg({ ok: e.ok, text: e.text }); setEnvOpen(true); setEnvTab('config'); }
-    else if (e.type === 'ext') setExtMsg({ ok: e.ok, text: e.text });
+    else if (e.type === 'find') setFindResult({ matches: e.matches, active: e.active });
     else if (e.type === 'shot') { if (shotWanted.current) setShot((old) => { if (old) URL.revokeObjectURL(old); return e.jpeg ? URL.createObjectURL(new Blob([e.jpeg as unknown as BlobPart], { type: 'image/jpeg' })) : null; }); }
   }, []);
   const state = useBrowserState(onEvent);
@@ -64,7 +70,16 @@ export function App(): JSX.Element | null {
   const tab = activeTab(ws);
 
   const focusRoot = (): void => root.current?.focus({ preventScroll: true });
-  const closePanels = (): void => { setPrivacyOpen(false); setEnvOpen(false); setMenu(null); setTabsOpen(false); };
+  const closePanels = (): void => { setPrivacyOpen(false); setEnvOpen(false); setMenu(null); setTabsOpen(false); setDlOpen(false); };
+  // Find keeps its text between uses, as browsers do: opening it again searches for the same thing.
+  const openFind = (): void => {
+    if (!tab?.url) return;
+    setFindOpen(true);
+    if (!findOpen && findText) send({ type: 'find', text: findText, forward: true, fresh: true });
+    setFindTick((n) => n + 1);
+  };
+  const closeFind = (): void => { setFindOpen(false); setFindResult(null); send({ type: 'findStop' }); };
+  const findStep = (forward: boolean): void => { if (!findOpen || !findText) openFind(); else send({ type: 'find', text: findText, forward, fresh: false }); };
   const closeTabs = (refocus: boolean): void => { setTabsOpen(false); if (refocus) focusRoot(); };
   const openTabs = (scope: Scope = 'ws'): void => { setTabsScope(scope); setTabsOpen(true); setMenu(null); setPaletteOpen(false); setPrivacyOpen(false); };
   const openPalette = (): void => { setPaletteOpen(true); setPq(''); closePanels(); };
@@ -114,6 +129,10 @@ export function App(): JSX.Element | null {
       case 'uiScale': cycleUi(); break;
       case 'tabs': if (tabsOpen && tabsScope !== 'tidy') closeTabs(true); else openTabs(); break;
       case 'tidy': if (tabsOpen && tabsScope === 'tidy') closeTabs(true); else openTabs('tidy'); break;
+      case 'find': openFind(); break;
+      case 'findNext': findStep(true); break;
+      case 'findPrev': findStep(false); break;
+      case 'downloads': if (dlOpen) { setDlOpen(false); focusRoot(); } else { closePanels(); setDlOpen(true); } break;
     }
   };
 
@@ -172,10 +191,12 @@ export function App(): JSX.Element | null {
     else { shotWanted.current = false; setShot((old) => { if (old) URL.revokeObjectURL(old); return null; }); }
   }, [wantShot]);
   const flyout = railOpen && !pinned && hasPage;
-  const overlay = paletteOpen || envOpen || privacyOpen || tabsOpen || !!menu || (flyout && shot !== null);
+  const overlay = paletteOpen || envOpen || privacyOpen || tabsOpen || dlOpen || !!menu || (flyout && shot !== null);
   useEffect(() => { send({ type: 'overlay', on: overlay }); }, [overlay]);
   useEffect(() => { if (!tab?.url) setPrivacyOpen(false); }, [tab?.url]);
   useEffect(() => { closePanels(); }, [state?.activeWs]);
+  // A find belongs to the page it was typed over.
+  useEffect(() => { if (findOpen) closeFind(); }, [tab?.id]);
 
   const onKey = (e: React.KeyboardEvent): void => {
     if (!state) return;
@@ -187,10 +208,13 @@ export function App(): JSX.Element | null {
       if (paletteOpen) { e.preventDefault(); closePalette(); return; }
       if (menu) { setMenu(null); focusRoot(); return; }
       if (tabsOpen) { closeTabs(true); return; }
-      if (!inInput && (privacyOpen || envOpen)) { closePanels(); focusRoot(); return; }
+      if (!inInput && (privacyOpen || envOpen || dlOpen)) { closePanels(); focusRoot(); return; }
+      if (!inInput && findOpen) { closeFind(); return; }
     }
     if (e.key === 'Shift' && !shiftHeld) setShiftHeld(true);
     if (MODIFIER_KEYS.has(e.key)) return;
+    const k = { key: e.key, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, code: e.code, inInput };
+    if (!state.leader && shortcutAction(k)) { e.preventDefault(); send({ type: 'key', ...k }); return; }
     const isLeader = (e.ctrlKey && e.code === 'Space') || (e.key === '`' && !inInput && !e.ctrlKey && !e.metaKey && !e.altKey);
     if (!state.leader && !isLeader) return;
     e.preventDefault();
@@ -201,7 +225,7 @@ export function App(): JSX.Element | null {
   if (!state || !ws) return null;
   const items = paletteOpen ? paletteItems(pq, {
     state, pinned, send,
-    ui: { env: openEnv, privacy: () => { if (tab?.url) { setPrivacyOpen(true); setEnvOpen(false); } }, rename: () => startRename(state.activeWs), pinRail: () => setPinned((v) => !v), menu: () => ui.current('menu'), uiScale: (v) => send({ type: 'uiScale', v }), tabs: () => ui.current('tabs'), tidy: () => ui.current('tidy') }
+    ui: { env: openEnv, privacy: () => { if (tab?.url) { setPrivacyOpen(true); setEnvOpen(false); } }, rename: () => startRename(state.activeWs), pinRail: () => setPinned((v) => !v), menu: () => ui.current('menu'), uiScale: (v) => send({ type: 'uiScale', v }), tabs: () => ui.current('tabs'), tidy: () => ui.current('tidy'), find: () => ui.current('find'), downloads: () => ui.current('downloads') }
   }) : [];
   const openPrivacy = (): void => { if (tab?.url) { setPrivacyOpen(true); setEnvOpen(false); setTabsOpen(false); } };
 
@@ -220,14 +244,16 @@ export function App(): JSX.Element | null {
       <div className="column" style={{ marginLeft: pinned ? RAIL_OPEN : RAIL }}>
         <TabStrip ws={ws} groupRenaming={groupRenaming} groupDraft={groupDraft} shiftHeld={shiftHeld} tabsOpen={tabsOpen} tabsBtnRef={tabsBtn}
           onGroupDraft={setGroupDraft} onGroupRenameEnd={endGroupRename} onStartGroupRename={startGroupRename} onMenu={openMenuAt} onToggleTabs={() => (tabsOpen ? closeTabs(true) : openTabs())} />
-        <Toolbar ref={addr} state={state} ws={ws} tab={tab} editing={editing} draft={draft} privacyOpen={privacyOpen} envOpen={envOpen} onMenu={openMenuAt}
+        <Toolbar ref={addr} state={state} ws={ws} tab={tab} editing={editing} draft={draft} privacyOpen={privacyOpen} envOpen={envOpen} dlOpen={dlOpen} onToggleDownloads={() => ui.current('downloads')} onMenu={openMenuAt}
           onDraft={setDraft} onEditing={setEditing} onTogglePrivacy={() => { setPrivacyOpen((v) => !v); setEnvOpen(false); }} onToggleEnv={() => (envOpen ? setEnvOpen(false) : openEnv('settings'))} />
         <main ref={page} className="page">
           <PageBackdrop state={state} ws={ws} tab={tab} />
           {flyout && shot && <img src={shot} alt="" aria-hidden="true" className="page-shot" />}
         </main>
         {privacyOpen && tab?.url && <PrivacyPanel state={state} ws={ws} tab={tab} onClose={() => { setPrivacyOpen(false); focusRoot(); }} />}
-        {envOpen && <EnvPanel state={state} ws={ws} tab={tab} tabKind={envTab} cfgMsg={cfgMsg} extMsg={extMsg} customIcons={customIcons} onCustomIcon={(src) => setCustomIcons((c) => (c.includes(src) ? c : c.concat([src])))} onTab={(t) => { setEnvTab(t); setCfgMsg(null); }} onClose={() => { setEnvOpen(false); focusRoot(); }} />}
+        {envOpen && <EnvPanel state={state} ws={ws} tab={tab} tabKind={envTab} cfgMsg={cfgMsg} customIcons={customIcons} onCustomIcon={(src) => setCustomIcons((c) => (c.includes(src) ? c : c.concat([src])))} onTab={(t) => { setEnvTab(t); setCfgMsg(null); }} onClose={() => { setEnvOpen(false); focusRoot(); }} />}
+        {findOpen && tab?.url && <FindBar focusTick={findTick} text={findText} result={findResult} onText={setFindText} onClose={closeFind} />}
+        {dlOpen && <DownloadsPanel state={state} onClose={() => { setDlOpen(false); focusRoot(); }} />}
         {tabsOpen && <TabsPanel state={state} panelRef={tabsPanel} initial={tabsScope} onClose={closeTabs} />}
       </div>
       {menu && (

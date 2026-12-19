@@ -31,7 +31,7 @@ Verify the ❓ rows on a build.
 | Save page as text | ❌ needs the reader run in the page and a save dialog (`shell/src/shared/readable.ts` is ready) | `src/main/browser.ts` (`savePage`), `src/preload/tab.ts` |
 | Extensions: per workspace, page scripts run, tabs they open land in Weft | ✅ 0008, 0011 (driven: on in one workspace, absent in the other) | `src/main/sessions.ts` |
 | Extensions: toolbar buttons and popups | ⚠️ 0011: a button per action, the popup as a page under the toolbar (fixed 400×560; Esc inside the popup does not close it, a click outside does). Not yet: badges, per-tab icons and titles, `tabs.query` seeing Weft's tabs | — |
-| Chrome Web Store install | ✅ natively: open the store in a tab of the workspace and add the extension; it installs into that workspace's profile only. The Environment panel's install-by-link field is not wired | `src/main/webstore.ts` |
+| Chrome Web Store install | ✅ natively: open the store in a tab of the workspace and add the extension; it installs into that workspace's profile only. | `src/main/webstore.ts` |
 | VPN: one WireGuard tunnel per region, fail closed | ❌ (`shell/src/shared/wg.ts` is ready) | `src/main/tunnels.ts`, `test/tunnels.test.ts`, `test/fixtures/fake-wireproxy.mjs` |
 | Link hints (` f), ⌥-click for a private tab | ❌ | `src/preload/tab.ts` |
 | Right-click menu inside a page | ❌ | `src/main/browser.ts` (`pageMenu`) |
@@ -61,8 +61,29 @@ Lessons from 2026-12-17/18, so they are not relearned:
 - **Other software installs extensions into Chromium browsers** through external providers
   (an antivirus suite did, into every workspace). They are off in Weft (0011).
 
-Never built on either engine: downloads, find in page, bookmarks, passwords and passkeys,
-printing. Chromium has the machinery for each; Weft's shell has to surface it.
+Built on the fork only (2026-12-18), driven headless with `drive.mjs --serve`:
+
+| Behaviour | Fork |
+|---|---|
+| Find in page (`⌘F`, `` ` / ``; Enter / ⇧Enter, `⌘G`) | ✅ 0015: a bar with a count; the page highlights. Driven: 3 matches, forward, back, none |
+| Downloads | ✅ 0016, 0019: saved to the Downloads folder, listed with progress for this run (`` ` w ``); cancel, show in Finder, open, keep or discard a file Chromium holds back. Driven in a workspace, a private tab and a disposable workspace. Not yet: choosing the folder, a list that survives a restart |
+| Print / save as PDF (`⌘P`, `` ` y ``) | ⚠️ 0017: the system print dialog (its PDF menu saves a PDF); Chromium's preview is off because it needs a browser window. Windowed run 2026-12-18: the print panel opens (seen on the process's stack, not by eye); printing a page to paper or PDF through it has not been done |
+| Closing a workspace deletes its storage | ✅ 0018: the profile is deleted from disk when its last workspace closes, including storage a workspace left behind when it joined another. Driven: folder gone, not back after a relaunch |
+
+Lesson: **a dev build kills an extension for an API reply that breaks the schema.** 0011 answered
+`tabs.create` with nothing; with DCHECKs on, the reply validator ends the extension's process, and
+every page of the extension shows the crashed-tab face (1Password's welcome page, #41). The cause
+was in the renderer's minidump under `<user data dir>/Crashpad/pending` (`strings` finds the
+FATAL line). 0020 returns a tab object with no id. Driven with an extension that opens its own
+page.
+
+Never built on either engine: bookmarks, passwords and passkeys. Chromium has the machinery for
+each; Weft's shell has to surface it.
+
+Lesson: **Chromium makes every off-the-record profile ask where to save a download**
+(`DownloadBubbleUIControllerDelegate` sets `prompt_for_download`), and the question is a dialog
+on a browser window. A Weft page has none, so the download was cancelled without a word. 0019
+turns the question off for private tabs and disposable workspaces.
 
 ## Status
 
@@ -197,7 +218,7 @@ printing. Chromium has the machinery for each; Weft's shell has to surface it.
   workspaces can sit on one profile. One storage has one environment (`ops.ts` `syncEnv`).
   Driven on a build (`drive.mjs --serve`): a joiner sees the host's cookie and locale, a third
   workspace does not, leaving returns the workspace to its own cookies, closing a member leaves
-  the group's pages alone. Gap: a closed workspace's profile folder stays on disk (#39).
+  the group's pages alone. A closed workspace's profile folder is deleted (0018).
 
 ## Next
 

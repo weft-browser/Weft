@@ -18,6 +18,8 @@ export interface PaletteCtx {
     uiScale: (v: number) => void;
     tabs: () => void;
     tidy: () => void;
+    find: () => void;
+    downloads: () => void;
   };
 }
 
@@ -60,6 +62,9 @@ export function paletteItems(raw: string, ctx: PaletteCtx): PaletteItem[] {
     cmd('Close workspace', () => send({ type: 'closeWs' })),
     cmd('Privacy panel', () => ui.privacy()),
     cmd('Follow a link', () => send({ type: 'hints' })),
+    cmd('Find in page', () => ui.find()),
+    cmd('Print or save as PDF', () => send({ type: 'print' })),
+    cmd('Downloads', () => ui.downloads()),
     cmd('Reload', () => send({ type: 'reload' })),
     cmd('Back', () => send({ type: 'back' }), '` ['),
     cmd('Forward', () => send({ type: 'forward' }), '` ]'),

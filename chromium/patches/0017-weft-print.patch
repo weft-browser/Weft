@@ -1,0 +1,66 @@
+diff --git a/chrome/browser/ui/webui/weft/BUILD.gn b/chrome/browser/ui/webui/weft/BUILD.gn
+index 74497742ef..eef88daf07 100644
+--- a/chrome/browser/ui/webui/weft/BUILD.gn
++++ b/chrome/browser/ui/webui/weft/BUILD.gn
+@@ -13,7 +13,9 @@ source_set("weft") {
+   deps = [
+     "//base",
+     "//chrome/browser:browser_process",
++    "//chrome/browser/printing",
+     "//chrome/browser/profiles:profile",
++    "//printing/buildflags",
+     "//chrome/browser/profiles:profile_manager",
+     "//chrome/browser:primitives",
+     "//components/content_settings/core/browser:cookie_settings",
+diff --git a/chrome/browser/ui/webui/weft/weft_ui.cc b/chrome/browser/ui/webui/weft/weft_ui.cc
+index 3fe0119248..603c5a4fa4 100644
+--- a/chrome/browser/ui/webui/weft/weft_ui.cc
++++ b/chrome/browser/ui/webui/weft/weft_ui.cc
+@@ -35,6 +35,8 @@
+ #include "base/values.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/platform_util.h"
++#include "chrome/browser/printing/print_view_manager_common.h"
++#include "chrome/browser/printing/printing_init.h"
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+ #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -46,6 +48,7 @@
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/common/chrome_constants.h"
++#include "chrome/common/pref_names.h"
+ #include "ui/base/base_window.h"
+ #include "chrome/browser/ui/webui/sanitized_image/sanitized_image_source.h"
+ #include "chrome/browser/weft/tracker_throttle.h"
+@@ -585,6 +588,12 @@ class WeftHandler : public content::WebUIMessageHandler {
+         page->Find(base::UTF8ToUTF16(*text), std::move(options),
+                    /*skip_delay=*/false, [](int request_id) {});
+       }
++    } else if (*action == "print") {
++      // The system print dialog, which also saves as PDF. Chromium's own
++      // preview is a dialog hung off a browser window's tab; a page here has
++      // neither (see ApplyEnvironment).
++      printing::StartPrint(page, /*print_preview_disabled=*/true,
++                           /*has_selection=*/false);
+     } else if (*action == "stopFind") {
+       page->StopFinding(content::STOP_FIND_ACTION_KEEP_SELECTION);
+     } else {
+@@ -1543,6 +1552,9 @@ void WeftUI::ApplyEnvironment(Profile* profile, const base::DictValue& env) {
+     prefs->SetString(language::prefs::kSelectedLanguages, languages);
+     prefs->SetString(language::prefs::kAcceptLanguages, languages);
+   }
++  // window.print() goes to the system dialog too: the preview needs a tab in
++  // a browser window to hang its dialog on.
++  prefs->SetBoolean(prefs::kPrintPreviewDisabled, true);
+   prefs->SetInteger(
+       prefs::kCookieControlsMode,
+       static_cast<int>(content_settings::CookieControlsMode::kBlockThirdParty));
+@@ -1651,6 +1663,7 @@ content::WebContents* WeftUI::CreatePage(const std::string& id,
+   // script-injection plumbing that content scripts need.
+   extensions::TabHelper::CreateForWebContents(contents);
+ #endif
++  printing::InitializePrintingForWebContents(contents);
+   // Seeded as WebUIBrowserWindow::OnActiveTabChanged does, or the page lays
+   // out in a zero viewport and never produces a frame.
+   const gfx::Size seed = shell->GetContainerBounds().size();

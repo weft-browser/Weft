@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mkEnv, newTab, newWorkspace, storageKey, type Workspace } from '../src/shared/model';
-import { CLOSED_LIMIT, cycledTab, groupWith, insertTab, linkTab, remember, removeGroup, removeTab, removeWorkspace, reopenLast, shareStorage, sharers, ownStorage, syncEnv, togglePin } from '../src/shared/ops';
+import { DOWNLOADS_LIMIT, bytes, downloadStatus, mkEnv, newTab, newWorkspace, storageKey, type Download, type Workspace } from '../src/shared/model';
+import { CLOSED_LIMIT, cycledTab, freedStorage, upsertDownload, groupWith, insertTab, linkTab, remember, removeGroup, removeTab, removeWorkspace, reopenLast, shareStorage, sharers, ownStorage, syncEnv, togglePin } from '../src/shared/ops';
 
 function ws(n: number, disposable = false): Workspace {
   const w = newWorkspace('W', '#6aa9ff', mkEnv({ disposable }, []));
@@ -162,5 +162,61 @@ describe('shared storage', () => {
     const a = ws(1), d = ws(1, true);
     d.storage = a.id;
     expect(storageKey(d)).toBe(d.id);
+  });
+});
+
+describe('storage freed by closing a workspace', () => {
+  const three = (): [Workspace, Workspace, Workspace] => [ws(1), ws(1), ws(1)];
+  const close = (all: Workspace[], w: Workspace): string[] => { all.splice(all.indexOf(w), 1); return freedStorage(all, w); };
+  it('is its own when nobody shares it, and nothing while somebody does', () => {
+    const [a, b, c] = three(); const all = [a, b, c];
+    shareStorage(b, a);
+    expect(close(all, c)).toEqual([c.id]);
+    expect(close(all, a)).toEqual([]);
+    expect(close(all, b).sort()).toEqual([a.id, b.id].sort());   // the group's storage, and the one b left behind
+  });
+  it('includes the storage a workspace left behind when it joined another', () => {
+    const [a, b] = three(); const all = [a, b];
+    shareStorage(b, a);
+    expect(close(all, b)).toEqual([b.id]);
+    expect(storageKey(a)).toBe(a.id);
+  });
+  it('covers storage handed out on leaving a group, and never names storage still in use', () => {
+    const [a, b, c] = three(); const all = [a, b, c];
+    shareStorage(b, a); shareStorage(c, a);
+    ownStorage(all, a);                       // a moves to new storage; b and c stay on the one named after a
+    const given = storageKey(a);
+    expect(close(all, a)).toEqual([given]);
+    expect(close(all, b)).toEqual([b.id]);
+    expect(close(all, c).sort()).toEqual([a.id, c.id].sort());
+  });
+  it('is the in-memory one for a disposable workspace', () => {
+    const d = ws(1, true); d.storage = 'ws-other';
+    expect(freedStorage([ws(1)], d)).toEqual([d.id]);
+  });
+});
+
+describe('downloads', () => {
+  const dl = (id: string, phase: Download['phase'] = 'progress', extra: Partial<Download> = {}): Download => ({ id, storage: 's', tab: '', name: id + '.zip', url: 'https://a.example/' + id, path: '', received: 0, total: 0, phase, ...extra });
+  it('adds a new one and replaces a known one in place', () => {
+    let list = upsertDownload([], dl('a'));
+    list = upsertDownload(list, dl('b'));
+    list = upsertDownload(list, dl('a', 'done', { received: 9 }));
+    expect(list.map((d) => d.id + ':' + d.phase)).toEqual(['a:done', 'b:progress']);
+  });
+  it('drops the oldest finished ones past the limit, never one still running', () => {
+    let list: Download[] = [dl('running'), dl('held', 'dangerous')];
+    for (let i = 0; i < DOWNLOADS_LIMIT + 10; i++) list = upsertDownload(list, dl('f' + i, 'done'));
+    expect(list).toHaveLength(DOWNLOADS_LIMIT);
+    expect(list.slice(0, 2).map((d) => d.id)).toEqual(['running', 'held']);
+    expect(list[list.length - 1]!.id).toBe('f' + (DOWNLOADS_LIMIT + 9));
+    expect(list.some((d) => d.id === 'f0')).toBe(false);
+  });
+  it('describes sizes and progress, with or without a known total', () => {
+    expect([0, 512, 1536, 10 * 1024, 5 * 1024 * 1024, 3.25 * 1024 ** 3].map(bytes)).toEqual(['0 B', '512 B', '1.5 KB', '10 KB', '5.0 MB', '3.3 GB']);
+    expect(downloadStatus(dl('a', 'progress', { received: 1024, total: 4096 }))).toBe('1.0 KB of 4.0 KB · 25%');
+    expect(downloadStatus(dl('a', 'progress', { received: 1024 }))).toBe('1.0 KB');
+    expect(downloadStatus(dl('a', 'progress', { received: 9000, total: 4096 }))).toMatch(/100%$/);
+    expect(downloadStatus(dl('a', 'dangerous'))).toMatch(/harm/);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEY_GROUPS, leaderAction } from '../src/shared/keys';
+import { KEY_GROUPS, leaderAction, shortcutAction } from '../src/shared/keys';
 
 describe('prefix keymap', () => {
   it('binds every key the help card documents', () => {
@@ -34,5 +34,14 @@ describe('triage keys', () => {
   it('c opens the tidy list, s saves the page as text', () => {
     expect(leaderAction('c')).toEqual({ kind: 'ui', ui: 'tidy' });
     expect(leaderAction('s')).toMatchObject({ kind: 'cmd', cmd: { type: 'savePage' } });
+  });
+  it('has the shortcuts that work without the prefix, and only with Command alone', () => {
+    const k = (key: string, mods: Partial<{ ctrl: boolean; meta: boolean; alt: boolean }> = { meta: true }) => shortcutAction({ key, ctrl: false, meta: false, alt: false, ...mods });
+    expect(k('f')).toMatchObject({ kind: 'ui', ui: 'find' });
+    expect(k('g')).toMatchObject({ kind: 'ui', ui: 'findNext' });
+    expect(k('G')).toMatchObject({ kind: 'ui', ui: 'findPrev' });
+    expect(k('p')).toMatchObject({ kind: 'cmd', cmd: { type: 'print' } });
+    for (const key of ['f', 'g', 'p']) for (const mods of [{}, { ctrl: true }, { meta: true, alt: true }, { meta: true, ctrl: true }]) expect(k(key, mods)).toBeNull();
+    expect(k('t')).toBeNull();
   });
 });
