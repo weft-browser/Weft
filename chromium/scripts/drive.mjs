@@ -28,7 +28,7 @@ const data = keepData ? path.resolve(keepData) : fs.mkdtempSync(path.join(os.tmp
 fs.mkdirSync(data, { recursive: true });
 
 // --serve: a local page that logs what each request carried (Accept-Language, Cookie), sets a
-// cookie, offers a file to download (/file/<name>) and a page to search (/find), so workspace isolation and environment headers can be checked offline. `{{port}}` in
+// cookie, offers a file to download (/file/<name>) a page to search (/find) and one that asks for a security key (/key, on localhost: WebAuthn takes no IP address), so workspace isolation and environment headers can be checked offline. `{{port}}` in
 // the URL and in --do steps becomes its port.
 let server = null;
 let port = 0;
@@ -44,7 +44,7 @@ if (argv.includes('--serve')) {
     // /track embeds a request to a tracker host: blocked by Weft, the tab's counter goes up.
     const tracker = req.url.startsWith('/track') ? '<img src="https://www.google-analytics.com/collect?v=1"><img src="https://static.doubleclick.net/instream/ad_status.js">' : '';
     res.end(`<title>Served ${req.url}</title><body style="background:#cfe">served ${req.url}${tracker}${req.url.startsWith('/find') ? '<p>needle one</p><p>needle two</p><p>needle three</p>' : ''}</body>
-<script>document.addEventListener('keydown', (e) => fetch('/seen?key=' + encodeURIComponent(e.key))); if (!location.pathname.startsWith('/seen')) fetch('/seen?tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) + '&lang=' + encodeURIComponent(navigator.language) + '&from=' + encodeURIComponent(location.pathname));</script>`);
+<script>document.addEventListener('keydown', (e) => fetch('/seen?key=' + encodeURIComponent(e.key))); if (location.pathname.startsWith('/key')) navigator.credentials.create({ publicKey: { rp: { name: 'drive' }, user: { id: new Uint8Array(8), name: 'u', displayName: 'u' }, challenge: new Uint8Array(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }], timeout: 8000 } }).then(() => 'made', (e) => e.name).then((r) => fetch('/seen?key=' + r)); if (!location.pathname.startsWith('/seen')) fetch('/seen?tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) + '&lang=' + encodeURIComponent(navigator.language) + '&from=' + encodeURIComponent(location.pathname));</script>`);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   port = server.address().port;
